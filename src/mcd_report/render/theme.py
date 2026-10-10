@@ -1,41 +1,46 @@
 # -*- coding: utf-8 -*-
-"""主题 token：P5R 波普朋克（Pop-Punk）视觉体系。
+"""主题 token：麦当劳品牌视觉体系（Golden Arches）。
 
 设计来源
 --------
-Persona 5 / Persona 5 Royal 的界面设计（Atlus，艺术指导 副岛成记 + 須藤正喜）：
-- **配色**：高对比「红 / 黑 / 白」三色制，红取 "Phantom Red"，
-  参考 1960s 抗议海报（protest poster）与朋克 Zine 的拼贴暴力美学。
-- **形状**：尖锐多边形、斜切色块、撕裂边缘（jagged / slash），拒绝圆角与柔和。
-- **排版**：字号/字重/颜色/倾斜刻意不统一，模仿「绑架信剪贴字」（Ransom Note）。
-- **构图**：倾斜的色块切割画面（diagonal band），元素像被"甩"进画面。
+麦当劳官方品牌规范，而不是任何插画/海报风格的模仿：
 
+- **配色**：``#FFC72C`` 金黄拱门（主）+ ``#DA291C`` 麦当劳红（辅）
+  + ``#27251F`` 暖黑。三色制，和麦当劳门店招牌一致。
+- **形状**：来自**金拱门的曲线**——弧线与圆、大圆角、胶囊形。
+  拒绝斜切、撕裂、拼贴歪斜（那些属于海报朋克，和「友好亲切」的品牌气质相反）。
+- **排版**：字重要重、字号要大，但**不刻意错位**；数字用系统圆体（``ui-rounded``），
+  让大数字有圆润厚重感。
+- **气质**：友好、亲切、有食欲（I'm lovin' it），不是压迫感。
+
+深色默认（暖焦糖黑 + 金黄），亮色为奶油白 + 红。
 本项目落地为 CSS 变量 + 装饰层，不引入任何字体/图片外链。
 """
-from ._tokens import DARK_P5R, LIGHT_P5R
+from ._tokens import DARK_MCD, LIGHT_MCD
 
 #: 主题注册表。key 即 ``--theme`` 参数值与 ``data-theme`` 属性值。
 THEMES = {
-    "dark": DARK_P5R,
-    "light": LIGHT_P5R,
+    "dark": DARK_MCD,
+    "light": LIGHT_MCD,
 }
 
 DEFAULT_THEME = "dark"
 
-#: 图表配色（P5R 主色 + 少量辅助色，保持高对比）
+#: 图表配色（麦当劳品牌色系：金黄 → 红 → 橙 → 暖棕 → 浅金 → 深红）
+#: 全部为暖色调，保证与品牌一致；顺序即图例顺序。
 CHART_PALETTE = [
-    "#E60012",  # phantom red
-    "#FFF6EA",  # paper white
-    "#FFB300",  # warning yellow
-    "#00A0E9",  # info blue（少量点缀）
-    "#8B0010",  # deep red
-    "#5A5A5A",  # neutral
+    "#FFC72C",  # 金黄拱门
+    "#DA291C",  # 麦当劳红
+    "#FF9E1B",  # 薯条橙
+    "#8B5A2B",  # 牛肉棕
+    "#FFE0A3",  # 浅金（浅底上也有对比）
+    "#A5140F",  # 深红
 ]
 
 
 def css_vars(name="dark"):
     """产出 ``:root{--x:y;...}`` 片段（键名 ``_`` → ``-``）。"""
-    theme = THEMES.get(name, DARK_P5R)
+    theme = THEMES.get(name, DARK_MCD)
     return "".join("--%s:%s;" % (k.replace("_", "-"), v) for k, v in theme.items())
 
 
