@@ -12,17 +12,57 @@ from .. import config as C
 
 # --------------------------------------------------------------- 基础解析
 
+#: 支持的时间格式。ingest 层已把 MCP 的 createTime 归一成第一种，
+#: 这里额外兼容手工编辑 / 第三方导出的数据。
+DT_FORMATS = (
+    "%Y-%m-%dT%H:%M:%S",
+    "%Y-%m-%d %H:%M:%S",
+    "%Y/%m/%d %H:%M:%S",
+    "%Y-%m-%dT%H:%M",
+    "%Y-%m-%d %H:%M",
+    "%Y/%m/%d %H:%M",
+    "%Y-%m-%d",
+    "%Y/%m/%d",
+    "%Y年%m月%d日 %H:%M",
+)
+
 
 def parse_dt(s):
     """宽容地解析时间字符串，失败返回 None。"""
     if not isinstance(s, str) or not s.strip():
         return None
-    for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d"):
+    s = s.strip()
+    for fmt in DT_FORMATS:
         try:
-            return datetime.strptime(s.strip(), fmt)
+            return datetime.strptime(s, fmt)
         except ValueError:
             continue
     return None
+
+
+def _pick(d, *keys, **kw):
+    """按顺序取第一个非空值：同时兼容归一化字段与 MCP 原生字段。"""
+    default = kw.get("default", "")
+    for k in keys:
+        v = d.get(k)
+        if v not in (None, ""):
+            return v
+    return default
+
+
+def _as_int(v, default=1):
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return default
+    return n if n > 0 else default
+
+
+def _as_float(v, default=0.0):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return default
 
 
 def categorize(name):
@@ -68,44 +108,99 @@ def build_nutrition_map(data):
 
 # --------------------------------------------------------------- 归一化
 
+def _combo_kcal(combo, nutri):
+    """套餐子项的热量合计。子项也匹配不到营养表时记 0（宁可少算，不瞎编）。"""
+    total = 0.0
+    for c in combo:
+        if not isinstance(c, dict):
+            continue
+        unit = nutri.get(str(c.get("name", "") or ""))
+        if isinstance(unit, (int, float)):
+            total += unit * _as_int(c.get("qty"), 1)
+    return total
+
+
+def _combo_category(combo):
+    """套餐子项的品类：取第一个能归上类的子项。"""
+    for c in combo:
+        if not isinstance(c, dict):
+            continue
+        cat = categorize(str(c.get("name", "") or ""))
+        if cat != C.CATEGORY_FALLBACK:
+            return cat
+    return C.CATEGORY_FALLBACK
+
+
+def _resolve_item(name, qty, combo, nutri):
+    """单品的 (热量, 品类)。
+
+    套餐名（如「巨无霸套餐」）在营养表里查不到，此时回退到 ``comboItemList``
+    子项累加——否则「套餐里的薯条凭空消失」，热量与品类统计都会失真。
+    """
+    unit = nutri.get(name)
+    kcal = unit * qty if isinstance(unit, (int, float)) else _combo_kcal(combo, nutri)
+    category = categorize(name)
+    if category == C.CATEGORY_FALLBACK:
+        category = _combo_category(combo)
+    return kcal, category
+
+
+def _ensure_prices(items, total):
+    """单品价缺失时按件数分摊订单总额，保证品类占比 / TOP 榜不会清一色归零。
+
+    ``order-list`` 不返回单品价。正常情况下由 ``ingest.allocate_prices`` 分摊，
+    但若数据绕过了 ingest 层直接进来，这里兜底补上——宁可是估算值，也不要让图表空掉。
+    """
+    if total <= 0 or not items:
+        return items
+    if sum(it["price"] * it["qty"] for it in items) > 0:
+        return items
+    units = sum(max(1, it["qty"]) for it in items)
+    per = round(total / units, 2)
+    for it in items:
+        it["price"] = per
+    return items
+
+
 def normalize_orders(data, nutri):
-    """orders.json → [{dt, hour, week, total, calories, items[]}]，跳过时间非法的单。"""
+    """orders.json → [{dt, hour, week, total, calories, items[]}]，跳过时间非法的单。
+
+    字段名**双读**：既认归一化结构（``datetime/items/name/qty``），也认 MCP 原生结构
+    （``createTime/orderProductList/productName/quantity``）。这样即使不经过
+    ingest 层，直接把 MCP 返回丢进来也能算出正确结果，杜绝两层之间的字段断层。
+    """
     orders = []
     for raw in data.get("orders", []) or []:
         if not isinstance(raw, dict):
             continue
-        dt = parse_dt(raw.get("datetime", ""))
+        dt = parse_dt(str(_pick(raw, "datetime", "createTime")))
         if dt is None:
             continue
         items, cal = [], 0.0
-        for it in raw.get("items", []) or []:
+        for it in raw.get("items") or raw.get("orderProductList") or []:
             if not isinstance(it, dict):
                 continue
-            name = it.get("name", "") or ""
-            try:
-                qty = int(it.get("qty", 1) or 1)
-            except (TypeError, ValueError):
-                qty = 1
-            try:
-                price = float(it.get("price", 0) or 0)
-            except (TypeError, ValueError):
-                price = 0.0
-            unit_kcal = nutri.get(name)
-            kcal = unit_kcal * qty if isinstance(unit_kcal, (int, float)) else 0.0
+            name = str(_pick(it, "name", "productName"))
+            if not name:
+                continue
+            qty = _as_int(_pick(it, "qty", "quantity"), 1)
+            price = _as_float(it.get("price"), 0.0)
+            combo = it.get("combo") or it.get("comboItemList") or []
+            kcal, category = _resolve_item(name, qty, combo, nutri)
             cal += kcal
             items.append({
                 "name": name, "qty": qty, "price": price,
-                "category": categorize(name), "calories": kcal,
+                "category": category, "calories": kcal,
             })
-        try:
-            total = float(raw.get("total", 0) or 0)
-        except (TypeError, ValueError):
-            total = 0.0
+        total = _as_float(raw.get("total") or raw.get("realTotalAmount"), 0.0)
+        _ensure_prices(items, total)
+        # channel 不回退到 orderType：未识别的编码（如 "1"/"2"）留空，
+        # 否则会被误算成外卖，污染「外送率」。
         orders.append({
-            "id": raw.get("order_id", "") or "",
+            "id": str(_pick(raw, "order_id", "orderId")),
             "dt": dt, "hour": dt.hour, "week": week_start(dt),
-            "channel": raw.get("channel", "") or "",
-            "store": raw.get("store", "") or "",
+            "channel": str(_pick(raw, "channel")),
+            "store": str(_pick(raw, "store", "storeName")),
             "total": total, "calories": cal, "items": items,
         })
     return orders
@@ -208,7 +303,175 @@ def derive_persona(orders):
     }
 
 
-def compute_metrics(orders, campaigns=None, now=None):
+def _heatmap(orders):
+    """时段 × 星期的订单密度矩阵（**行=时段，列=星期**，读法同 GitHub 贡献图）。
+
+    折线图看趋势、柱状图看分布，但「周三深夜是不是你的固定节目」只有热力图说得清。
+    这样排布是宽扁的：7 列星期 × 5 行时段，比反过来更省垂直空间（手机竖屏友好）。
+    """
+    rows = [lab for lab, _, _ in C.TIME_BUCKETS]
+    cols = list(C.WEEKDAY_NAMES)
+    ri = {lab: i for i, lab in enumerate(rows)}
+    grid = [[0] * len(cols) for _ in rows]
+    for o in orders:
+        i = ri.get(time_bucket(o["hour"]))
+        if i is not None:
+            grid[i][o["dt"].weekday()] += 1
+    flat = [v for row in grid for v in row]
+    peak = {"count": 0, "weekday": "—", "time": "—"}
+    for i, row in enumerate(grid):
+        for j, v in enumerate(row):
+            if v > peak["count"]:
+                peak = {"count": v, "weekday": cols[j], "time": rows[i]}
+    return {
+        "rows": rows,
+        "cols": cols,
+        "grid": grid,
+        "max": max(flat) if flat else 0,
+        "total": sum(flat),
+        "peak": peak,
+    }
+
+
+def _longest_streak(orders):
+    """最长连续打卡：连续自然日都下了单的最长段。"""
+    days = sorted({o["dt"].date() for o in orders})
+    if not days:
+        return {"days": 0, "start": "", "end": ""}
+    best = cur = 1
+    bs = be = cs = ce = days[0]
+    for d in days[1:]:
+        if (d - ce).days == 1:
+            ce = d
+            cur += 1
+        else:
+            cs = ce = d
+            cur = 1
+        if cur > best:
+            best, bs, be = cur, cs, ce
+    return {"days": best, "start": bs.strftime("%Y-%m-%d"),
+            "end": be.strftime("%Y-%m-%d")}
+
+
+def _order_snapshot(o):
+    """一笔订单的「可讲述」快照：能被记住的那一天，而不是抽象的总数。"""
+    main = o["items"][0]["name"] if o["items"] else "——"
+    return {
+        "date": o["dt"].strftime("%Y-%m-%d"),
+        "time": o["dt"].strftime("%H:%M"),
+        "weekday": C.WEEKDAY_NAMES[o["dt"].weekday()],
+        "store": o["store"] or "——",
+        "item": main,
+        "items": [it["name"] for it in o["items"]],
+        "total": round(o["total"], 2),
+        "calories": round(o["calories"]),
+        "hour": o["hour"],
+    }
+
+
+def _story(orders):
+    """叙事钩子：年度报告里真正让人「啊，那天」的部分。
+
+    只挑能被记住的**具体某一天**，不堆总数——总数在 overview 屏已经说过了。
+    """
+    if not orders:
+        return {}
+    by_time = sorted(orders, key=lambda o: o["dt"])
+    first = by_time[0]
+    # 「最晚一单」按时刻算（不是按日期）：23:50 比 20:00 更有画面感。
+    latest = max(orders, key=lambda o: (o["hour"], o["dt"]))
+    biggest = max(orders, key=lambda o: o["total"])
+
+    cnt = Counter()
+    for o in orders:
+        for it in o["items"]:
+            cnt[it["name"]] += it["qty"]
+    lonely = [n for n, c in cnt.items() if c == 1]
+    lonely.sort()
+
+    streak = _longest_streak(orders)
+    midnight = [o for o in orders if 0 <= o["hour"] <= 4]
+
+    return {
+        "first": _order_snapshot(first),
+        "latest": _order_snapshot(latest),
+        "biggest": _order_snapshot(biggest),
+        "last": _order_snapshot(by_time[-1]),
+        "streak": streak,
+        "lonely_items": lonely[:C.LONELY_ITEMS_LIMIT],
+        "lonely_total": len(lonely),
+        "midnight_orders": len(midnight),
+        "midnight_latest": (_order_snapshot(max(midnight, key=lambda o: o["dt"]))
+                            if midnight else None),
+    }
+
+
+def _radar(orders, ov, fun, cats):
+    """人格雷达：把消费习惯压成 6 个 0~100 的维度。
+
+    每个维度除以 config.RADAR_CAPS 的刻度再封顶 100，
+    这样「50% 深夜单」就是满格的深夜指数，而不是 50 分。
+    """
+    n = max(1, len(orders))
+    by_cat = {c["name"]: c for c in cats}
+    total_units = sum(c["count"] for c in cats) or 1
+    distinct = len({it["name"] for o in orders for it in o["items"]})
+
+    raws = {
+        "深夜": fun["late_night_orders"] / n,
+        "早起": fun["breakfast_orders"] / n,
+        "外送": fun["takeout_rate"],
+        "专一": (ov["top_store_orders"] / n) if ov.get("store_count") else 0.0,
+        "尝鲜": distinct / total_units,
+        "甜度": by_cat.get("甜品", {}).get("count", 0) / total_units,
+    }
+    dims = []
+    for label in C.RADAR_ORDER:
+        cap = C.RADAR_CAPS.get(label)
+        if not cap:
+            continue
+        raw = raws.get(label, 0.0)
+        dims.append({
+            "label": label,
+            "value": int(min(100, round(raw / cap * 100))),
+            "raw": round(raw, 3),
+        })
+    return dims
+
+
+def _account_view(account):
+    """积分账户视图。MCP 返回的是字符串数字，统一转 int；拿不到就返回 None。"""
+    if not isinstance(account, dict) or not account:
+        return None
+    def _i(k):
+        try:
+            return int(float(account.get(k) or 0))
+        except (TypeError, ValueError):
+            return 0
+    return {
+        "available": _i("availablePoint"),
+        "accumulative": _i("accumulativePoint"),
+        "used": _i("usedPoint"),
+        "expired": _i("expiredPoint"),
+        "expiring": _i("currentMouthExpirePoint"),
+        "expiring_next": _i("nextMouthExpirePoint"),
+        "currency": account.get("currency") or "积分",
+    }
+
+
+def _coupons_view(coupons):
+    """券包视图：只做计数，不臆造面额。"""
+    if isinstance(coupons, dict):
+        owned = int(coupons.get("owned") or 0)
+        claimable = int(coupons.get("claimable") or 0)
+    else:
+        owned = len(coupons or [])
+        claimable = 0
+    return {"owned": owned, "claimable": claimable}
+
+
+def compute_metrics(orders, campaigns=None, now=None, account=None,
+                    coupons=None, moments=None):
     """核心指标。``orders`` 由 normalize_orders 产出；空列表 → 返回 None（走空态）。"""
     campaigns = campaigns or []
     if not orders:
@@ -245,6 +508,16 @@ def compute_metrics(orders, campaigns=None, now=None):
 
     spend_series = [w["spend"] for w in weekly]
 
+    takeout_orders = sum(1 for o in orders if o["channel"] not in ("到店", ""))
+    fun = {
+        "big_mac_count": int(total_spend // C.BIG_MAC_PRICE),
+        "run_hours": max(1, round(total_cal / C.RUN_KCAL_PER_HOUR)),
+        "late_night_orders": late_night,
+        "breakfast_orders": breakfast,
+        "takeout_rate": round(takeout_orders / n, 3),
+    }
+    radar_ov = {"top_store_orders": top_store_n, "store_count": len(stores)}
+
     model = {
         "schema_version": SCHEMA_VERSION,
         "source": "unknown",   # 由 caller（cli）覆盖为 real / demo
@@ -272,7 +545,7 @@ def compute_metrics(orders, campaigns=None, now=None):
             "top_store_orders": top_store_n,
             "store_count": len(stores),
             "channels": dict(Counter(o["channel"] for o in orders if o["channel"])),
-            "takeout_orders": sum(1 for o in orders if o["channel"] not in ("到店", "")),
+            "takeout_orders": takeout_orders,
         },
         "weekly": {
             "points": weekly,
@@ -290,20 +563,24 @@ def compute_metrics(orders, campaigns=None, now=None):
         "time_of_day": tod,
         "weekdays": weekdays,
         "persona": persona,
+        "heatmap": _heatmap(orders),
+        "story": _story(orders),
+        "radar": _radar(orders, radar_ov, fun, categories),
+        "moments": [
+            {"date": (m.get("date") or "").strip(),
+             "title": (m.get("title") or "").strip(),
+             "desc": (m.get("desc") or "").strip()}
+            for m in (moments or []) if isinstance(m, dict)
+        ][:C.CAMPAIGN_LIMIT],
+        "account": _account_view(account),
+        "coupons": _coupons_view(coupons),
         "campaigns": [
             {"date": (c.get("date") or "").strip(),
              "title": (c.get("title") or "").strip(),
              "desc": (c.get("desc") or "").strip()}
             for c in campaigns if isinstance(c, dict)
         ][:C.CAMPAIGN_LIMIT],
-        "fun": {
-            "big_mac_count": int(total_spend // C.BIG_MAC_PRICE),
-            "run_hours": max(1, round(total_cal / C.RUN_KCAL_PER_HOUR)),
-            "late_night_orders": late_night,
-            "breakfast_orders": breakfast,
-            "takeout_rate": round(
-                sum(1 for o in orders if o["channel"] not in ("到店", "")) / n, 3),
-        },
+        "fun": fun,
         "peaks": {
             "time_of_day": peak,
             "weekday": top_wd,
@@ -346,4 +623,9 @@ def build_model(data, now=None):
     """统一入口：orders.json dict → model dict（或 None 表示空态）。"""
     nutri = build_nutrition_map(data)
     orders = normalize_orders(data, nutri)
-    return compute_metrics(orders, data.get("campaigns"), now=now)
+    return compute_metrics(
+        orders, data.get("campaigns"), now=now,
+        account=data.get("account"),
+        coupons=data.get("coupons"),
+        moments=data.get("moments"),
+    )

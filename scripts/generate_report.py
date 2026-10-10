@@ -6,13 +6,15 @@
 
     src/mcd_report/
     ├── config.py            # 阈值 / 预算 / 分类规则 / 板块开关（调参只动这里）
+    ├── ingest.py            # MCP 原生字段 → 归一化结构 + 单品价分摊（纯函数）
     ├── domain/metrics.py    # 聚合与指标：纯函数，无 IO、无全局状态
     ├── render/
     │   ├── theme.py         # 品牌色 token（暗/亮两套）
-    │   ├── motion_css.py    # 动效层 CSS（粒子 / 转场 / 入场）
-    │   ├── motion_js.py     # 动效引擎 JS（翻屏 / 计数 / 图表 / 交互）
+    │   ├── motion.py        # 装配 assets/deck.css + deck.js
+    │   ├── assets/deck.css  # 动效层 CSS（粒子 / 转场 / 入场）
+    │   ├── assets/deck.js   # 动效引擎 JS（翻屏 / 计数 / 图表 / 交互）
     │   ├── charts.py        # 内联 SVG 图表（自带入场动画钩子）
-    │   ├── deco.py          # 品牌矢量插画
+    │   ├── media.py        # 品牌插画（base64 内联 assets/img/*.webp）
     │   ├── scenes.py        # 「一屏一主题」的章节内容
     │   └── page.py          # 组装成单文件 HTML
     └── cli.py               # 编排：ingest → domain → render → 落盘

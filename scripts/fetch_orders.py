@@ -9,9 +9,20 @@
 Token 从环境变量 MCD_MCP_TOKEN 读取（不硬编码，避免泄露）。
 麦当劳 MCP 返回的是「说明文字 + 内嵌 JSON/表格」，本脚本负责把真实结构解析出来。
 
+归一化（MCP 字段 → 报告字段）由 ``src/mcd_report/ingest.py`` 完成，本脚本只管 IO。
+
 用法:
-  python fetch_orders.py probe     # 探测四个工具的真实返回结构，落盘 raw_dump.json
-  python fetch_orders.py all       # 拉真实数据并归一化为 orders.json
+  python fetch_orders.py probe                  # 探测四个工具的真实返回结构，落盘 raw_dump.json
+  python fetch_orders.py all                    # 拉真实数据并归一化为 orders.json
+  python fetch_orders.py all --menu-prices      # 额外查菜单价回填单品价（实验性，见下）
+  python fetch_orders.py tools                  # 列出服务端当前提供的全部工具
+
+关于单品价格
+------------
+``order-list`` **不返回单品价**，只返回订单实付总额。默认策略是按件数均摊，
+并保证 ``sum(单价 × 数量) == 实付额``（金额守恒）。
+``--menu-prices`` 会用订单自带的 storeCode/beCode 调 ``query-meal-detail`` 查当前菜单价
+回填，命中率取决于餐品是否仍在售，未命中的部分仍走均摊。
 """
 import json
 import os
@@ -21,8 +32,23 @@ from datetime import datetime
 import urllib.request
 import urllib.error
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_SRC = os.path.join(os.path.dirname(_HERE), "src")
+if _SRC not in sys.path:
+    sys.path.insert(0, _SRC)
+
+from mcd_report import ingest  # noqa: E402
+
 MCP_URL = "https://mcp.mcd.cn"
-TOOLS = ["order-list", "query-my-coupons", "campaign-calendar", "list-nutrition-foods"]
+TOOLS = ["order-list", "query-my-coupons", "campaign-calendar", "list-nutrition-foods",
+         "query-my-account", "available-coupons"]
+
+#: 「那天在搞什么活动」最多查几天（每次一个 specifiedDate 请求）。
+MOMENT_DATE_LIMIT = 3
+
+#: 菜单价采集上限：每单最多补 6 个单品，避免触发 600 次/分钟限流。
+MENU_PRICE_LIMIT_PER_ORDER = 6
+MENU_PRICE_MAX_CALLS = 120
 
 
 def get_token():
@@ -150,6 +176,126 @@ def _parse_campaigns(text):
     return out
 
 
+# ------------------------------------------------------------- 菜单价（实验性）
+
+def _pick_price(obj):
+    """从 query-meal-detail 返回体里取单价（元）。
+
+    金额单位在 MCP 里并不统一（order-list 是元，calculate-price 是分）。
+    这里用「>=100 视为分」的启发式换算；**且**最终仍会被 allocate_prices 按实付额
+    等比缩放，所以即使猜错也不会让总额失真。
+    """
+    cands = []
+    for key in ("price", "productPrice", "salePrice", "sellPrice", "originalPrice"):
+        v = obj.get(key)
+        if isinstance(v, (int, float)) and v > 0:
+            cands.append(float(v))
+        elif isinstance(v, str):
+            try:
+                f = float(v)
+            except ValueError:
+                continue
+            if f > 0:
+                cands.append(f)
+    if not cands:
+        return None
+    v = min(cands)
+    return round(v / 100.0, 2) if v >= 100 else round(v, 2)
+
+
+def _walk_price(node, depth=0):
+    """在嵌套结构里找第一个可信的价格字段。"""
+    if depth > 4 or not isinstance(node, dict):
+        return None
+    p = _pick_price(node)
+    if p is not None:
+        return p
+    for v in node.values():
+        if isinstance(v, dict):
+            p = _walk_price(v, depth + 1)
+            if p is not None:
+                return p
+        elif isinstance(v, list):
+            for x in v:
+                if isinstance(x, dict):
+                    p = _walk_price(x, depth + 1)
+                    if p is not None:
+                        return p
+    return None
+
+
+def collect_menu_prices(orders, verbose=True):
+    """用订单自带的 storeCode/beCode 查当前菜单价，返回 {code: 元}。
+
+    失败静默：查不到就返回已有结果，由 allocate_prices 走均摊兜底。
+    """
+    menu, calls, cache = {}, 0, set()
+    for o in orders:
+        if calls >= MENU_PRICE_MAX_CALLS:
+            break
+        store, be = o.get("store_code", ""), o.get("be_code", "")
+        if not store or not be:
+            continue
+        for it in o.get("items", [])[:MENU_PRICE_LIMIT_PER_ORDER]:
+            code = it.get("code", "")
+            key = (store, code)
+            if not code or key in cache:
+                continue
+            cache.add(key)
+            if calls >= MENU_PRICE_MAX_CALLS:
+                break
+            calls += 1
+            try:
+                txt = call_tool("query-meal-detail",
+                                {"code": code, "storeCode": store, "beCode": be})
+                obj = _find_original_json(txt) if isinstance(txt, str) else {}
+                p = _walk_price(obj)
+            except Exception:  # noqa: BLE001
+                p = None
+            if p:
+                menu[key] = p
+    if verbose:
+        print("     菜单价：调用 %d 次，命中 %d 个单品" % (calls, len(menu)))
+    return menu
+
+
+# ------------------------------------------------------------- 权益与活动时刻
+
+def collect_moments(orders, verbose=True):
+    """查「那天下单时，麦当劳正在搞什么活动」。
+
+    ``campaign-calendar`` 支持 ``specifiedDate``（yyyy-MM-dd），
+    这里只对少数有画面感的日期发请求，避免打满限流。
+    查不到就返回已有结果——不硬凑活动。
+    """
+    all_campaigns = _parse_campaigns(_read_dump("campaign-calendar"))
+    moments = []
+    for d in ingest.key_dates(orders, MOMENT_DATE_LIMIT):
+        try:
+            txt = call_tool("campaign-calendar", {"specifiedDate": d})
+            day = _parse_campaigns(txt) if isinstance(txt, str) else []
+        except Exception:  # noqa: BLE001
+            day = []
+        hit = ingest.pick_campaign_moment(day or all_campaigns, d)
+        if hit and hit.get("title"):
+            moments.append(hit)
+    if verbose:
+        print("     活动时刻：命中 %d / %d 个日期" % (
+            len(moments), min(len(ingest.key_dates(orders, MOMENT_DATE_LIMIT)),
+                              MOMENT_DATE_LIMIT)))
+    return moments
+
+
+def _read_dump(tool):
+    try:
+        with open("raw_dump.json", encoding="utf-8") as f:
+            return json.load(f).get(tool, "") or ""
+    except (OSError, ValueError):
+        return ""
+
+
+# ------------------------------------------------------------- 主流程
+
 def probe():
     dump = {}
     for t in TOOLS:
@@ -163,46 +309,85 @@ def probe():
     print("saved raw_dump.json")
 
 
-def transform():
+def list_tools():
+    initialize()
+    r = _post({"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {}})
+    names = [t.get("name") for t in (r.get("result") or {}).get("tools", []) or []]
+    print("服务端提供 %d 个工具：" % len(names))
+    for n in names:
+        print("  -", n)
+
+
+def transform(with_menu_prices=False):
     with open("raw_dump.json", encoding="utf-8") as f:
         dump = json.load(f)
     ol = dump.get("order-list", "") or ""
     nut_text = dump.get("list-nutrition-foods", "") or ""
     camp_text = dump.get("campaign-calendar", "") or ""
     coup_text = dump.get("query-my-coupons", "") or ""
+    acct_text = dump.get("query-my-account", "") or ""
+    avail_text = dump.get("available-coupons", "") or ""
 
     ol_json = _find_original_json(ol) if isinstance(ol, str) else {}
-    orders = []
+    raw_orders = []
     if isinstance(ol_json, dict):
-        orders = (ol_json.get("data") or {}).get("list", []) or []
+        # MCP 可能返回 data:{}（新账号无订单），用 or {} 兜住
+        raw_orders = ((ol_json.get("data") or {}).get("list") or [])
+
+    # ★ 关键一步：MCP 原生字段 → 报告期望的归一化结构
+    orders = ingest.normalize_orders(raw_orders)
+
+    menu = collect_menu_prices(orders) if (with_menu_prices and orders) else {}
+    orders, price_stats = ingest.allocate_prices(orders, menu)
 
     nutrition = _parse_nutrition(nut_text) if isinstance(nut_text, str) else []
     campaigns = _parse_campaigns(camp_text) if isinstance(camp_text, str) else []
     coupons = [] if ("暂无" in coup_text) else []
 
+    acct_json = _find_original_json(acct_text) if isinstance(acct_text, str) else {}
+    account = ingest.normalize_account(
+        (acct_json.get("data") if isinstance(acct_json, dict) else None))
+    moments = collect_moments(orders) if orders else []
+
     out = {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "source": "mcd-mcp",
+        "demo": False,
         "orders": orders,
         "nutrition": nutrition,
         "campaigns": campaigns,
-        "coupons": coupons,
+        "coupons": {
+            "owned": len(coupons),
+            "claimable": ingest.parse_coupon_count(avail_text),
+        },
+        "account": account,
+        "moments": moments,
+        "price_stats": price_stats,
     }
     with open("orders.json", "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=2)
-    print("saved orders.json | orders=%d nutrition=%d campaigns=%d coupons=%d"
-          % (len(orders), len(nutrition), len(campaigns), len(coupons)))
+    print("saved orders.json | orders=%d nutrition=%d campaigns=%d coupons=%d(持有) "
+          "%d(可领)"
+          % (len(orders), len(nutrition), len(campaigns),
+             len(coupons), out["coupons"]["claimable"]))
+    if orders:
+        print("     价格来源：%s" % (ingest.price_summary(price_stats) or "—"))
+    else:
+        print("     提示：该账号暂无历史订单，报告将显示空态引导屏。")
 
 
 def main():
-    mode = sys.argv[1] if len(sys.argv) > 1 else "probe"
+    args = sys.argv[1:]
+    mode = args[0] if args else "probe"
     if mode == "probe":
         probe()
+    elif mode == "tools":
+        list_tools()
     elif mode == "all":
         probe()
-        transform()
+        transform(with_menu_prices="--menu-prices" in args)
     else:
-        print("usage: fetch_orders.py [probe|all]")
+        print("usage: fetch_orders.py [probe|tools|all] [--menu-prices]")
 
 
 if __name__ == "__main__":

@@ -5,8 +5,17 @@
 仅用于开发期演示报告可视化；真实使用时由 fetch_orders.py 拉取用户真实订单覆盖。
 """
 import json
+import os
 import random
+import sys
 from datetime import datetime, timedelta
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_SRC = os.path.join(os.path.dirname(_HERE), "src")
+if _SRC not in sys.path:
+    sys.path.insert(0, _SRC)
+
+from mcd_report import ingest  # noqa: E402
 
 random.seed(20261010)
 
@@ -100,21 +109,71 @@ def load_reference():
     return {}
 
 
+def build_moments(orders, campaigns):
+    """挑出「有订单那天」麦当劳在搞什么活动。
+
+    演示数据的**订单是编的，但活动表来自 MCP 真实返回**——
+    所以这条钩子仍然是真信息，只是被挂到了演示日期上。匹配不上就不编。
+    """
+    out, seen = [], set()
+    # 先看最有画面感的几天，再退而扫描全部下单日，凑够 3 条就停
+    candidates = list(ingest.key_dates(orders, 3))
+    candidates += sorted({o["datetime"][:10] for o in orders})
+    for d in candidates:
+        if d in seen:
+            continue
+        seen.add(d)
+        m = ingest.pick_campaign_moment(campaigns, d)
+        if m and m.get("title"):
+            out.append(m)
+            if len(out) >= 3:
+                break
+    return out
+
+
+def plant_on_campaign_days(orders, campaigns, n=2):
+    """把 1~2 笔订单挪到**确实有活动**的日子，让演示报告也能看到「那天在搞什么」钩子。
+
+    订单本身是编的（演示数据），但活动表来自 MCP 真实返回，
+    所以这一屏展示的仍然是真信息——只是被挂到了一个演示日期上。
+    找不到可用的活动日（例如活动都在未来）就原样返回，不硬凑。
+    """
+    if not orders:
+        return orders
+    today = datetime.now().strftime("%Y-%m-%d")
+    keys = sorted({ingest.date_key(c.get("date", "")) for c in campaigns or []})
+    have = {o["datetime"][:10] for o in orders}
+    targets = [k for k in keys if k and k not in have and k <= today]
+    if not targets:
+        return orders
+    random.shuffle(targets)
+    for i, d in enumerate(targets[:n]):
+        o = orders[-(i + 1)]
+        o["datetime"] = "%sT%s" % (d, o["datetime"][11:])
+    orders.sort(key=lambda o: o["datetime"])
+    return orders
+
+
 def main():
     real = load_reference()
     orders = [make_order(i) for i in range(1, 41)]
     orders.sort(key=lambda o: o["datetime"])
+    campaigns = real.get("campaigns", [])
+    orders = plant_on_campaign_days(orders, campaigns)
+    campaigns = real.get("campaigns", [])
     out = {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "source": "sample (演示数据)",
         "orders": orders,
         "nutrition": real.get("nutrition", []),
-        "campaigns": real.get("campaigns", []),
+        "campaigns": campaigns,
         "coupons": real.get("coupons", []),
+        "moments": build_moments(orders, campaigns),
     }
     with open("sample_orders.json", "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=2)
-    print("saved sample_orders.json | orders=%d nutrition=%d" % (len(orders), len(out["nutrition"])))
+    print("saved sample_orders.json | orders=%d nutrition=%d campaigns=%d moments=%d"
+          % (len(orders), len(out["nutrition"]), len(campaigns), len(out["moments"])))
 
 
 if __name__ == "__main__":

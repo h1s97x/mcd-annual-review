@@ -60,30 +60,90 @@ WorkBuddy 配置（`~/.workbuddy/mcp.json`）：
 **⑦ 金额单位不统一，务必显式转换。**
 `order-list` 的 `realTotalAmount` 是字符串元（如 `"24.00"`），`calculate-price` 类的实付价以「分」为单位。本项目统一 `float(x or 0)` 转元后再参与计算。
 
+**⑧ `order-list` 没有任何入参。**（2026-10-11 实测）
+`inputSchema` 为 `{properties:{}}`，不接受 `page`/`pageSize`/日期范围。只能全量拉取后自行裁剪时间窗，
+无法按年分页。传参也不会报错，但会被忽略。
+
+**⑨ 套餐要读 `comboItemList`。**
+`orderProductList[]` 里的套餐是一条（如「巨无霸套餐」），真正的薯条/可乐在
+`orderProductList[].comboItemList[]` 里。只统计顶层会让「套餐里的薯条凭空消失」——
+热量记为 0、品类也归错。本项目在 `metrics._resolve_item` 里做兜底：
+套餐名匹配不到营养表时，用子项累加。
+
+**⑩ 服务端工具比 GitHub README 新。**（2026-10-11 `tools/list` 实测：35 个）
+多出 `query-promotions`（团餐满减）、`query-survey-coupon` 两个文档里没有的工具；
+另外 `my-coupons`（带 `page`/`pageSize`）与 README 里的 `query-my-coupons` 指向同一能力。
+
+**⑪ 全新账号全线为空，且 `order-list` 返回 `data:{}` 而不是 `data:{list:[]}`。**
+实测一个从未下单的账号：`order-list` → `data:{}`、积分全 0、`query-my-prizes` → `prizes:[]`、
+`mall-order-list` → `list:[]`、`delivery-query-addresses` → `addresses:[]`、
+`query-my-coupons` → 「暂无可用优惠券」。**只有 `available-coupons`、`campaign-calendar`、
+`list-nutrition-foods` 有数据**。取列表前一律 `((obj.get("data") or {}).get("list") or [])`。
+
 ## 3. 本 Skill 使用的工具与字段映射
 
 | 工具 | 用途 | 关键字段 |
 |---|---|---|
-| `order-list` | 历史订单 | `data.list[].{orderId, orderType, createTime, storeName, orderProductList[{productName,quantity}], realTotalAmount}` |
-| `list-nutrition-foods` | 营养表 | `productName` → `energyKcal` |
-| `campaign-calendar` | 活动日历 | markdown 中的日期/标题/介绍 |
+| `order-list` | 历史订单 | `data.list[].{orderId, orderType, createTime, beType, beCode, storeCode, storeName, orderStatus, orderProductList[{productCode, productName, quantity, comboItemList[]}], realTotalAmount}` |
+| `list-nutrition-foods` | 营养表 | `productName` → `energyKcal`（另有 `protein/fat/carbohydrate/sodium/calcium`） |
+| `campaign-calendar` | 活动日历 | markdown 中的日期/标题/介绍；支持 `specifiedDate`（`yyyy-MM-dd`）查指定日 |
 | `query-my-coupons` | 我的券 | 无券时「暂无可用优惠券」 |
+
+> 尚未接入但对年度报告有价值：`query-my-account`（积分：可用/累计/已用/即将过期）、
+> `query-my-prizes`（抽奖中奖记录）、`mall-order-list`（商城兑换订单）、
+> `query-meal-detail`（当前菜单价，可用于回填单品价）。
+
+## 3.1 单品价格：MCP 不给，只能反推
+
+**`order-list` 不返回单品价**，只有订单总额 `realTotalAmount`。处理策略见 `src/mcd_report/ingest.py`：
+
+1. 默认：按**件数均摊**实付额，保证 `sum(单价 × 数量) == 实付额`（金额守恒）；
+2. 可选 `--menu-prices`：用订单自带的 `storeCode + beCode + productCode` 调
+   `query-meal-detail` 查当前菜单价回填，未命中的部分仍走均摊；
+3. 菜单价合计与实付额不符（用券/会员价/下架品涨价）时**等比缩放**到实付额，
+   被缩放的单品降级标记为 `estimated`；
+4. `price_stats.estimated_ratio` 会写进 `orders.json`，供报告按「数据诚实红线」标注
+   「约 N% 的单品价格按订单实付总额估算」。
+
+> 单位陷阱：菜单接口可能返回「分」。`ingest._pick_price` 用「≥100 视为分」启发式换算，
+> 且最终仍被缩放对齐实付额，所以即使猜错也不会让总额失真。
 
 ## 4. 归一化结构（orders.json）
 
-`scripts/fetch_orders.py all` 把上述四项解析为统一结构，供 `generate_report.py` 消费：
+`scripts/fetch_orders.py all` 把上述四项解析为统一结构，供 `generate_report.py` 消费。
+**字段映射由 `src/mcd_report/ingest.py` 完成**（纯函数，可单测）：
+
+| MCP 原生 | 归一化 | 说明 |
+|---|---|---|
+| `orderId` | `order_id` | |
+| `createTime` | `datetime` | 统一成 `YYYY-MM-DDTHH:MM:SS` |
+| `orderType` | `channel` | 仅映射语义明确的值；数字编码留空，不猜 |
+| `storeName` | `store` | |
+| `orderStatus` | `status` | |
+| `storeCode` / `beCode` | `store_code` / `be_code` | 查菜单价用 |
+| `orderProductList` | `items[]` | |
+| `productName` / `productCode` / `quantity` | `name` / `code` / `qty` | |
+| `comboItemList` | `items[].combo` | 套餐子项，用于热量/品类兜底 |
+| `realTotalAmount` | `total` | 字符串元 → float |
 
 ```json
 {
   "generated_at": "ISO 时间",
   "source": "mcd-mcp",
   "demo": false,
-  "orders": [ { "order_id","datetime","channel","store","status","items":[{name,price,qty}],"total" } ],
+  "orders": [ { "order_id","datetime","channel","store","status",
+                "store_code","be_code","order_type_raw",
+                "items":[{name,code,qty,price,price_source,combo}],"total" } ],
   "nutrition": [ { "productName","energyKcal" } ],
   "campaigns": [ { "date","title","desc" } ],
-  "coupons": [ ]
+  "coupons": [ ],
+  "price_stats": { "orders","exact","estimated","orders_scaled","estimated_ratio" }
 }
 ```
+
+> 兜底：即使数据**绕过 ingest 层**直接喂给 `generate_report.py`，`metrics.normalize_orders`
+> 也会双读两套字段名，并在单品价全为 0 时按件数分摊（`_ensure_prices`），
+> 不会出现「图表清一色归零」。
 
 ## 5. 数据诚实红线（受 McEvent Radar 启发，本项目亦遵守）
 
@@ -91,6 +151,12 @@ WorkBuddy 配置（`~/.workbuddy/mcp.json`）：
 - 演示数据显式标注：运行在 `sample_orders.json` 上时，报告顶部带「演示数据」水印与徽章，不冒充实时数据。
 - 价格/热量以官方返回为准；营养表匹配不到的单品，热量记为 0 并在说明中体现「仅统计可匹配单品」，不臆造。
 - Token 只进本机客户端配置，不进仓库、不进生成的 HTML、不进日志。
+- **授权只在终端发生。** 报告是静态单文件，没有后端承接凭据；若让用户在网页里填
+  Token，凭据只能落在浏览器（localStorage/内存），还要对方域名放开 CORS，
+  并且会让「零外链 / 可离线」作废。所以不提供网页内输入 Token 的入口——
+  封面只声明「本机生成、未上传」，操作步骤写在空态引导屏（`scene_empty`）。
+- 封面**不含任何个人数字**：它是最可能被截图/转发/投屏的一屏，必须是
+  「给谁看都安全」的那一屏；数据从第一章才开始出现。
 
 ## 6. 调用链：从 MCP 到可视化报告
 
@@ -98,10 +164,13 @@ WorkBuddy 配置（`~/.workbuddy/mcp.json`）：
 麦当劳 MCP (https://mcp.mcd.cn)
       │  Streamable HTTP + Bearer Token，4 个 Tool
       ▼
-scripts/fetch_orders.py                      ← ingest 层
-      │  解析「说明文字 + 内嵌 JSON/文本表」信封
+scripts/fetch_orders.py                      ← IO 层（只管网络与解析信封）
+      │
       ▼
-orders.json  (orders / nutrition / campaigns / coupons)
+src/mcd_report/ingest.py                     ← 归一层（纯函数）
+      │  MCP 字段 → 报告字段；单品价分摊（金额守恒）
+      ▼
+orders.json  (orders / nutrition / campaigns / coupons / price_stats)
       │
       ├──────────────────────────────────────────────┐
       ▼                                              ▼
@@ -115,10 +184,10 @@ model dict  (schema_version = 1.0.0，前后端唯一契约)
       ▼
 src/mcd_report/render/                       ← render 层
       theme.py     品牌色 token（暗/亮两套）
-      motion_css.py + motion_js.py   动效层（转场 / 计数 / 图表入场）
+      motion.py    装配 assets/deck.css + deck.js（转场 / 计数 / 图表入场 / 配乐）
       charts.py    内联 SVG 图表（自带入场动画钩子）
-      deco.py      品牌矢量插画（汉堡 / 薯条 / 饮料 / 甜筒 / 派）
-      scenes.py    11 屏章节内容
+      media.py     品牌插画（内联 webp data URI，零外链）
+      scenes.py    12 屏章节内容
       page.py      组装成单文件 HTML
       │
       ▼
