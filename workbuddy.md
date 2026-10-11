@@ -20,9 +20,15 @@
 「有什么好的 idea 吗」「有没有别人已经做了的可以拿来参考一下」。
 
 WorkBuddy 调研了赛事官方仓库与已有参赛项目，识别出**数据可视化 / 年度报告类赛道相对空白**，
-与用户共同确定选题：**麦麦点餐年度报告（McWrapped · 麦门年度账本）**——把个人历史订单变成一份可分享的年度报告。
+与用户共同确定选题：**麦门年度账本 McWrapped · 个人年度报告**——把个人历史订单变成一份可分享的年度报告。
 （注：早期讨论中曾把选题写做「年报 / 周报」，但实现只做了**年度报告**这一条主线，
-2026-10-10 已把 SKILL.md / SUBMISSION.md / workbuddy.md 的措辞统一收敛为「年度报告」，避免与交付物不符。）
+2026-10-10 已把 SKILL.md / SUBMISSION.md / workbuddy.md 的措辞统一收敛为「年度报告」，避免与交付物不符。
+项目名另外收敛过两次：仓库名 `mcd-order-report` → `mcd-annual-review`；字序统一为
+「麦门年度账本 McWrapped · 个人年度报告 / Annual Review」（`麦门年度账本` 在前）。
+2026-10-11：发现**报告本体反而没跟上**——封面胶囊还留着旧字序「McWrapped · 麦门年度账本」、
+页面标题是「麦门年度账本 · McWrapped」、分享卡片页脚多一个「·」，三处三样。
+已把名字收成单一来源 `config.APP_NAME / APP_SUBTITLE / APP_TITLE`，页面标题、封面胶囊、
+封面落款、空态胶囊、分享卡片页脚全部引用它，并加了测试守住一致性。）
 
 ### 2. 接入麦当劳 MCP
 用户提供 MCP Token，WorkBuddy 在其本机写入连接器配置（`~/.workbuddy/mcp.json`），
@@ -36,7 +42,8 @@ WorkBuddy 编写 `scripts/fetch_orders.py`，负责：
 （`order-list` / `list-nutrition-foods` / `campaign-calendar` / `query-my-coupons`）
 
 因用户真实账号暂无历史订单，WorkBuddy 编写 `scripts/make_sample.py`，
-用**真实餐品名 + 真实营养表**构造 40 笔演示订单，并在报告上强制标注「演示数据」水印。
+用**真实餐品名 + 真实营养表**构造演示订单（最初 40 笔、跨度两个月；
+后扩到**整年 365 天 / 约 104 笔**，让周序列铺满一年），并在报告上强制标注「演示数据」水印。
 
 ### 4. 第一次被否：架构审查
 用户指出「请审查当前项目的代码结构与设计」。WorkBuddy 的诊断结论：
@@ -64,7 +71,7 @@ WorkBuddy 编写 `scripts/fetch_orders.py`，负责：
 
 | 从 Github-Recap 拆出的具体做法 | 本项目的原生复刻（值为本仓库实测） |
 |---|---|
-| wheel 事件**累积阈值**才翻页，防触控板惯性过度滚动 | `motion_js.py` L239 `TH = 46`，`wheelAcc` 累积后清零 |
+| wheel 事件**累积阈值**才翻页，防触控板惯性过度滚动 | `render/motion.py` 装配的 `assets/deck.js` 里 `TH = 46`，`wheelAcc` 累积后清零 |
 | 触摸需同时满足位移阈值与**纵向意图判定**（`|dy| > |dx| × 1.4`） | L267 位移 `> 52` 且 `|dy| > |dx| × 1.4`，避免斜滑误触 |
 | 每次翻页后锁定，防连击跳屏 | wheel 锁 `620ms`（L242）、step 锁 `520ms`（L227） |
 | Framer Motion **spring 位移**转场 | 改为 cubic-bezier + `translate3d`，零依赖等价 |
@@ -74,15 +81,15 @@ WorkBuddy 编写 `scripts/fetch_orders.py`，负责：
 
 ### 6. 动效引擎落地
 用户明确列出叙事结构、动效、视觉、工程约束四类要求，WorkBuddy 逐条落地为零依赖原生动效引擎
-（`render/motion_js.py` + `render/motion_css.py`）：
-- 11 屏章节化滚动叙事（封面 → 总览 → 花费 → 热量 → 品类 → 单品 → 时段 → 星期 → 高光 → 人格 → 尾声）
+（`render/motion.py`，动效代码在 `render/assets/deck.js` + `deck.css`）：
+- 12 屏章节化滚动叙事（封面 → 总览 → 花费 → 热量 → 品类 → 单品 → 时段 → 星期 → 那些具体的日子 → 高光 → 人格 → 尾声）
 - 屏间平滑转场；关键数字 rAF 滚动计数（easeOutQuart）；折线描边、条形生长、环形描出
 - 粒子层 + 光晕氛围；元素 stagger 入场
 - 键盘 / 滚轮 / 触摸 / 导航点四路输入；支持跳过与逐屏重播
 - 遵循 `prefers-reduced-motion`，另提供「省电模式」手动开关（localStorage 持久化）
 
 **关键的架构决定**：动效层只认 DOM 上的 `data-*` 契约
-（`data-count / data-anim / data-scene / data-particles / data-decor`），**不认识任何业务概念**。
+（`data-count / data-anim / data-scene / data-particles / data-art`），**不认识任何业务概念**。
 因此换数据源只动 `domain/`、换主题只动 `theme.py`、换叙事只动 `scenes.py`——满足用户
 「动画层与数据层解耦」的工程约束。
 
@@ -93,7 +100,7 @@ WorkBuddy 用**系统 Chrome 无头模式**打开生成的 `report.html` 实际�
 
 | 缺陷 | 现象 | 修法 |
 |---|---|---|
-| 插画默认定位压住章节标签 | `.deco` 是 `position:absolute` 但**没写定位偏移**，所有插画都堆在左上角、压住「封面」等章节标签——**经截图确认** | 改为角落锚定（`right`/`bottom`）；封面插画单独居中做背景 |
+| 插画默认定位压住章节标签 | `.art`（当时的自绘 SVG `.deco`）是 `position:absolute` 但**没写定位偏移**，所有插画都堆在左上角、压住「封面」等章节标签——**经截图确认** | 改为角落锚定（`right`/`bottom`）；封面插画单独居中做背景 |
 | 封面主标题字号过于激进 | `clamp(52px,15vw,132px)` 的下限 52px 在窄屏上对 6 个汉字偏大；**该现象与下述视口假象混淆过，无法 100% 确证** | 改为 `min(14.2vw,13vh,104px)` + `white-space:nowrap`（无条件更安全的写法） |
 
 > **诚实的边界**：验证手段本身也有坑，且 WorkBuddy 如实记录，不粉饰。
@@ -116,10 +123,11 @@ WorkBuddy 用**系统 Chrome 无头模式**打开生成的 `report.html` 实际�
   删除自撰的 `参赛声明.md`、新增本文件、README 补「目标用户」章节。
 
 ### 9. 测试
-WorkBuddy 建立两套测试（纯标准库，零依赖，不碰网络）：
-- `tests/test_metrics.py` —— 27 条，**数值正确性**（总量=逐单求和、品类分区守恒、边界与降级）
-- `tests/test_report.py` —— 19 条，产物约束（单文件/零外链/HTML 闭合/章节顺序/动效契约挂钩）
-全部 46 条通过。
+WorkBuddy 建立三套测试（纯标准库，零依赖，不碰网络）：
+- `tests/test_metrics.py` —— 29 条，**数值正确性**（总量=逐单求和、品类分区守恒、边界与降级）
+- `tests/test_ingest.py` —— 47 条，**取数归一化**（MCP 字段映射、套餐兜底、金额守恒、券名解析）
+- `tests/test_report.py` —— 54 条，产物约束（单文件/零外链/HTML 闭合/章节顺序/动效契约挂钩）
+全部 130 条通过。
 
 ## 三、WorkBuddy 能力使用清单
 

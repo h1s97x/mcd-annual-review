@@ -55,7 +55,7 @@ WorkBuddy 配置（`~/.workbuddy/mcp.json`）：
 ```
 本项目解析 `#### 日期`、`**活动标题**`、`**活动内容介绍**`。
 
-**⑥ `query-my-coupons` 在实测账号下返回「暂无可用优惠券」**，记为空列表。
+**⑥ `query-my-coupons` 在实测账号下返回「暂无可用优惠券」**，记为空（没有券名）。
 
 **⑦ 金额单位不统一，务必显式转换。**
 `order-list` 的 `realTotalAmount` 是字符串元（如 `"24.00"`），`calculate-price` 类的实付价以「分」为单位。本项目统一 `float(x or 0)` 转元后再参与计算。
@@ -88,10 +88,12 @@ WorkBuddy 配置（`~/.workbuddy/mcp.json`）：
 | `list-nutrition-foods` | 营养表 | `productName` → `energyKcal`（另有 `protein/fat/carbohydrate/sodium/calcium`） |
 | `campaign-calendar` | 活动日历 | markdown 中的日期/标题/介绍；支持 `specifiedDate`（`yyyy-MM-dd`）查指定日 |
 | `query-my-coupons` | 我的券 | 无券时「暂无可用优惠券」 |
+| `available-coupons` | 可领券 | 「- 优惠券标题：xxx」——解析成**券名**，供尾声页逐条列出 |
+| `query-my-account` | 积分账户 | 可用/累计/已用/即将过期，报告尾声页展示（可选，拿不到就不显示） |
+| `query-meal-detail` | 当前菜单价 | 仅 `--menu-prices` 时调用，用于回填单品价（未命中的仍走均摊） |
 
-> 尚未接入但对年度报告有价值：`query-my-account`（积分：可用/累计/已用/即将过期）、
-> `query-my-prizes`（抽奖中奖记录）、`mall-order-list`（商城兑换订单）、
-> `query-meal-detail`（当前菜单价，可用于回填单品价）。
+> 尚未接入但对年度报告有价值：`query-my-prizes`（抽奖中奖记录）、
+> `mall-order-list`（商城兑换订单）。
 
 ## 3.1 单品价格：MCP 不给，只能反推
 
@@ -136,7 +138,7 @@ WorkBuddy 配置（`~/.workbuddy/mcp.json`）：
                 "items":[{name,code,qty,price,price_source,combo}],"total" } ],
   "nutrition": [ { "productName","energyKcal" } ],
   "campaigns": [ { "date","title","desc" } ],
-  "coupons": [ ],
+  "coupons": { "owned": [ "券名…" ], "claimable": [ "券名…" ] },
   "price_stats": { "orders","exact","estimated","orders_scaled","estimated_ratio" }
 }
 ```

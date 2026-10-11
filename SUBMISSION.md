@@ -35,7 +35,7 @@
 
 标题：
 ```
-【参赛申请】麦门年度账本 McWrapped · 年度报告 / Annual Review —— 把一年的麦当劳订单做成一场 P5R 风格演出
+【参赛申请】麦门年度账本 McWrapped · 年度报告 / Annual Review —— 把一年的麦当劳订单做成一份「麦门年度总结」
 ```
 
 正文（已提交为 Issue #379）：
@@ -43,13 +43,13 @@
 【参赛申请】
 项目名称：麦门年度账本 McWrapped · 年度报告 / Annual Review（mcd-annual-review）
 项目地址：https://github.com/h1s97x/mcd-annual-review
-项目简介：把你在麦当劳一年的订单做成一份能一屏一屏看下去的年度报告，11 幕从封面一路推到「消费人格」。视觉走《女神异闻录 5 皇家版》的波普朋克海报风——幻影红 + 墨黑的斜切色块、涂鸦动感线条、「绑架信」式拼贴大字；每屏都是「大字结论 + 小字注解 + 数据层」三层，11 屏版式互不重复，不平铺直叙。演出上做成「逐步呈现 + 点击加速」：内容按 data-beat 分段自动入场（间隔 460ms）一点点铺开，播放中点击 / 滚轮 / 方向键会立刻展开剩余内容，再触发一次才翻页，同时解决「太快看不清」和「想跳过要干等」。数据来自麦当劳 MCP 真实订单（order-list / list-nutrition-foods / campaign-calendar / query-my-coupons），Python 标准库分层实现，动效为原生 JS/CSS 零第三方库，产物是单文件 HTML、图表内联 SVG、无任何外链，双击即可离线打开；计数器的 HTML 直接写真值，禁用 JS 或打印时依然正确，48 项单元测试通过。使用 WorkBuddy 开发，已提交 workbuddy.md。
+项目简介：把你在麦当劳一年的订单做成一份能一屏一屏看下去的年度报告，12 幕从封面一路推到「消费人格」。视觉**从麦当劳自己的品牌系统里长出来**：官方品牌色（金拱门金 #FFC72C + 麦当劳红 #DA291C + 暖黑），形状母题取自金拱门的曲线——弧线与圆、大圆角与胶囊、包装纸上的波点，气质是「友好亲切」而非海报朋克的压迫感；大数字用系统圆体（ui-rounded），动效走带回弹的 pop 而不是斜切甩入。每屏都是「大字结论 + 小字注解 + 数据层」三层，12 屏版式互不重复，不平铺直叙。演出上做成「逐步呈现 + 点击加速」：内容按 data-beat 分段自动入场（间隔 460ms）一点点铺开，播放中点击 / 滚轮 / 方向键会立刻展开剩余内容，再触发一次才翻页，同时解决「太快看不清」和「想跳过要干等」。数据来自麦当劳 MCP 真实订单（order-list / list-nutrition-foods / campaign-calendar / query-my-coupons / query-my-account），Python 标准库分层实现，动效为原生 JS/CSS 零第三方库，产物是单文件 HTML、图表内联 SVG、无任何外链，双击即可离线打开；计数器的 HTML 直接写真值，禁用 JS 或打印时依然正确，95 项单元测试通过。使用 WorkBuddy 开发，已提交 workbuddy.md。
 ```
 
 ## 提交前自检
 - [x] 仓库为 **Public**
 - [ ] 根目录四件套齐全：`README.md` / `CONTEST_DECLARATION.md` / `MCP_INTEGRATION.md` / `workbuddy.md`
 - [x] 未提交真实 `orders.json` 与 Token
-- [ ] `report.html` 可离线打开、11 屏叙事推进正常、双主题切换正常、图表动画正常
-- [x] `python -m unittest discover -s tests -v` 全部通过（48 项）
+- [ ] `report.html` 可离线打开、12 屏叙事推进正常、双主题切换正常、图表动画正常
+- [x] `python -m unittest discover -s tests -v` 全部通过（95 项）
 - [x] Issue 按赛事既有格式填写并附仓库地址（#379）
