@@ -1,14 +1,17 @@
 /* =========================================================================
-   deck.css · McWrapped 动效层（P5R 波普朋克视觉）
+   deck.css · McWrapped 动效层（麦当劳品牌视觉 · Golden Arches）
    零外部依赖：无 @import、无外链字体、无远程图片。
    所有颜色走 CSS 变量，由 :root 注入，随主题切换实时生效。
+
+   形状母题：**金拱门的曲线**。弧线与圆、大圆角、胶囊形。
+   不用斜切、撕裂、拼贴歪斜——那些属于海报朋克，与「友好亲切」的品牌气质相反。
 
    DOM 契约（与数据层唯一接口，动效层不认识任何业务概念）：
      data-scene        场景 key
      data-chapter      章节序号      data-chapter-name 章节名
-     data-particles=n  粒子数量      data-decor=kind   角落插画类型
+     data-particles=n  粒子数量      data-art=name     品牌插画名（见 media.py）
      data-count        数字滚动目标  data-prefix/suffix/decimals/group/count-dur
-     data-anim         fade | draw | grow | scale | slide | slash
+     data-anim         fade | draw | grow | scale | slide | pop
      data-anim-delay   ms（配合 --delay）
      data-beat         演出节拍序号（逐步展示用，0 起）
    ========================================================================= */
@@ -16,8 +19,76 @@
 :root{
   __ROOT_VARS__
   --dur: .7s;
-  --slab: 7deg;          /* P5R 斜切角度 */
-  --ink: #0A0A0A;
+  --r-card: calc(14 * var(--u));   /* 卡片圆角：麦当劳的圆是大而软的 */
+  --r-pill: 999px;       /* 胶囊：标签 / 按钮 / 徽章 */
+  --pop-ease: cubic-bezier(.34,1.56,.64,1);   /* 回弹：亲切感而非压迫感 */
+  --ink: #1A1206;
+  /* 大数字用系统圆体（ui-rounded 映射到 SF Pro Rounded / 圆体哥特），
+     零外链也能拿到圆润厚重感；取不到就回落到常规系统字体。 */
+  --num-font: ui-rounded,"SF Pro Rounded","Hiragino Maru Gothic ProN",
+    -apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif;
+
+  /* ---------------------------------------------------------------- 版式尺度
+   **设计稿 375×812（iPhone X 逻辑像素），全站只有 --u 一个长度单位。**
+   --u 就是「设计稿上的 1px」，所有尺寸都写成它的倍数。
+
+   为什么纵向也用宽度缩放（我们的做法）
+   ----------------------------------
+   让版式只由**一个**尺度决定：纵向位移、间距、字号全部写成 --u 的倍数，
+   即都跟随宽度缩放（`translateY(N * var(--u))`），不掺 vh。
+   整屏因此是一个**固定宽高比的画布**，任何视口下版式都与设计稿一致。
+   （此前这里曾把它写成「参考某年度报告的源码做法」，但那份说法没有
+   可核实的出处，已按事实改成我们自己的取舍。）
+   之前这里让字号同时受 vw 与 vh 约束（clamp(Nvw, Mvh)），等于
+   「每个视口生成一套新版式」——没有一套是设计稿，于是永远调不完，
+   也永远不像设计稿。实测那套写法在 1280×720 下 time_of_day 溢出 231px。
+
+   min(宽比, 高比) 取小 → 画布一定装得下（装不下时留边，绝不裁内容）。
+   现代手机宽高比约 0.46，宽度项占优 → 满幅无留边；
+   只有 iPhone 8 / SE 这类偏矮机型会略微缩小、左右留一点边。
+   1.6px 是上限，防止超长屏把画布放到失真。 */
+  --vh100:100vh;
+  --u:min(calc(100vw / 375), calc(var(--vh100) / 812), 1.6px);
+
+  /* 字号：设计稿值 × --u。clamp 的上下界只是兜底安全栏
+     （实测在任何真实视口下都不会触发），版式事实上完全由设计稿决定。 */
+  --fs-hero:calc(86 * var(--u));
+  --fs-hero-sm:calc(50 * var(--u));
+  --fs-hero-wide:calc(56 * var(--u));
+  --fs-hero-sm-wide:calc(42 * var(--u));
+  --fs-hero-unit:calc(13 * var(--u));
+  --fs-rant:calc(27 * var(--u));
+  --fs-rant-cover:calc(38 * var(--u));
+  --fs-year:calc(96 * var(--u));
+  --fs-kicker:calc(11 * var(--u));
+  --fs-slab:calc(20 * var(--u));
+  --fs-sub:calc(12 * var(--u));
+  --fs-line:calc(13 * var(--u));
+  --fs-foot:calc(10 * var(--u));
+  --fs-tile-k:calc(9 * var(--u));
+  --fs-tile-v:calc(17 * var(--u));
+  --fs-tile-num:calc(21 * var(--u));
+  --fs-tile-d:calc(9 * var(--u));
+
+  /* 间距与容器尺度：同样以设计稿 px 表达。
+     抽成变量是为了让桌面块**只覆盖这几个值**就能换一整套版式，
+     而不必把下面每一条规则重写两遍。 */
+  --w-inner:calc(327 * var(--u));      /* 普通屏内容列宽 */
+  --w-win:calc(355 * var(--u));        /* 拱窗宽 */
+  --pad-win:calc(56 * var(--u)) calc(20 * var(--u)) calc(26 * var(--u));
+  --radius-win:calc(20 * var(--u)) calc(20 * var(--u)) / 16% 16% 0 0;
+  --bw-win:calc(3 * var(--u));
+  --sp-block:calc(16 * var(--u));      /* 屏内块与块的间距 */
+  --pad-chip:calc(5 * var(--u)) calc(14 * var(--u));
+  --pad-card:calc(10 * var(--u)) calc(11 * var(--u));
+  --pad-panel:calc(10 * var(--u));
+  --pad-box:calc(12 * var(--u));
+  --w-chart:calc(300 * var(--u));      /* 方图（热力图/雷达图）宽度上限 */
+  --h-win:calc(720 * var(--u));        /* 拱窗最小高度（设计稿 px） */
+}
+/* 移动端浏览器的 100vh 会把地址栏算进去；有 dvh 就用 dvh。 */
+@supports (height:100dvh){
+  :root{--vh100:100dvh;}
 }
 
 *{box-sizing:border-box;}
@@ -33,10 +104,18 @@ body{
 }
 
 /* ============================================================ 舞台 / 轨道 */
-.stage{position:fixed;inset:0;overflow:hidden;background:var(--bg);}
+/* 舞台底色保持**纯色**：不再加一层全局暖光。
+   之前这里有一道顶部光晕，每屏都一样，反而把 12 套背景的差异抹平了；
+   现在光源只由各屏自己的 .backdrop 提供，翻页的差异才看得出来。 */
+.stage{
+  position:fixed;inset:0;overflow:hidden;
+  background:var(--bg);
+}
 .track{
   position:absolute;inset:0;
-  transition:transform .82s cubic-bezier(.7,0,.24,1);
+  /* 屏间转场：平顺为主。弹跳交给屏内元素（--pop-ease），
+     整屏位移带 overshoot 会晃眼。 */
+  transition:transform .82s cubic-bezier(.45,.05,.25,1);
   will-change:transform;
 }
 .track.dragging{transition:none;}
@@ -44,77 +123,260 @@ body{
 .scene{
   position:absolute;left:0;top:0;width:100%;height:100%;
   display:flex;align-items:center;justify-content:center;
-  padding:clamp(20px,5vw,64px);
-  padding-bottom:calc(clamp(20px,5vw,64px) + env(safe-area-inset-bottom,0px));
+  padding:calc(24 * var(--u));
+  padding-bottom:calc(24 * var(--u) + env(safe-area-inset-bottom,0px));
   overflow:hidden;
 }
 .scene[aria-hidden="true"]{pointer-events:none;}
 
+/* 元素级视差：转场时背景与内容以**不同速度**移动，产生纵深。
+   --par 由 JS 设为「本屏距当前屏几屏」（当前屏 = 0）。
+   屏间位移进行的同时这两层各自再滑一段：背景滞后、内容领先，
+   于是一屏之内有了远近，不再是整块硬切。 */
+.scene .backdrop,
+.scene .scene-inner{
+  transition:transform .82s cubic-bezier(.45,.05,.25,1);
+}
+.scene .backdrop{transform:translate3d(0,calc(var(--par,0) * -7vh),0);}
+.scene .scene-inner{transform:translate3d(0,calc(var(--par,0) * 2.2vh),0);}
+.motion-off .scene .backdrop,
+.motion-off .scene .scene-inner{transition:none;transform:none;}
+
 .scene-inner{
   position:relative;z-index:3;
-  width:100%;max-width:min(92vw,660px);
+  width:100%;max-width:min(var(--w-inner),100%);
   max-height:100%;
+  min-height:0;
   display:flex;flex-direction:column;align-items:center;
-  gap:clamp(10px,1.9vh,20px);
+  gap:var(--sp-block);
   text-align:center;
 }
+/* 分栏包裹层（见 scenes.py 的 SPLIT）。窄屏用 display:contents 让它"透明"：
+   子元素仍是 .scene-inner 的直接 flex 子项，DOM 与单栏版完全一致，
+   不会多出一层盒模型，也不需要为它写任何间距规则。 */
+.col{display:contents;}
 
-/* ============================================================ P5R 装饰层 */
+/* ============================================================ 拱形窗
+   参照掘金年度报告的核心构图：**内容装在中央一个拱门里**，背景在窗外照常铺开。
+   之前拱形只当背景装饰，内容和背景是两张皮；有了窗，两者才咬合成一张海报。
 
-/* 斜切色块：三条不同角度的红/黑斜带，P5R 标志性切割构图 */
-.slabs{position:absolute;inset:0;z-index:1;pointer-events:none;overflow:hidden;}
-.slabs i{
-  position:absolute;left:-25%;width:150%;height:clamp(60px,13vh,132px);
-  transform:rotate(-7deg);display:block;
+   拱窗用 border-radius 画：上方两角取「50% 横向 / 16% 纵向」→ 宽而平缓的拱顶，
+   下方直角，就是一道窗。上内边距留足，保证文字不会顶到拱顶的弧线上。
+
+   封面/尾声/空态不加拱窗——它们是整屏宣言，需要满幅呼吸。 */
+/* 有拱窗的屏收紧外框留白，把空间让给窗 */
+.scene.arched{padding:calc(10 * var(--u));}
+.scene.arched .scene-inner{
+  width:min(var(--w-win),100%);
+  max-width:min(var(--w-win),100%);
+  /* 上内边距只为「让内容不顶到拱顶弧线」——弧线只吃掉两侧的肩膀，
+     居中的窄元素（胶囊、大数字）本来就在弧线下方。 */
+  padding:var(--pad-win);
+  /* 画框而不是气泡：给窗口一个最小高度，短内容的屏也有同样的版心，
+     12 屏翻起来才像同一份海报；内容超出时窗口照常长高（max-height 兜底）。 */
+  min-height:var(--h-win);
+  justify-content:center;
+  border-radius:50% 50% var(--radius-win);
+  border:var(--bw-win) solid var(--win-c,var(--arch));
+  /* 窗内一层很淡的压暗：给文字垫对比，同时让窗外/窗内的背景关联得上，
+     不至于把每屏精心排的背景构图整块盖死 */
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.05),transparent 34%),
+    var(--win-fill);
+  box-shadow:0 26px 70px rgba(0,0,0,.34);
 }
-.slabs i:nth-child(1){
-  top:6%;background:var(--slash);opacity:.92;
-  box-shadow:0 0 60px var(--glow);
+[data-theme="light"] .scene.arched .scene-inner{
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.6),transparent 34%),
+    var(--win-fill);
+  box-shadow:0 22px 54px rgba(36,26,18,.14);
 }
-.slabs i:nth-child(2){
-  top:calc(6% + clamp(60px,13vh,132px) + 6px);
-  background:var(--slash-2);opacity:.55;
-}
-.slabs i:nth-child(3){
-  bottom:8%;height:clamp(40px,9vh,86px);
-  background:var(--slash-2);opacity:.35;transform:rotate(5deg);
-}
-.slabs i:nth-child(1)::after{
-  /* 斜带上的速度线（动感线条） */
-  content:"";position:absolute;inset:0;
-  background:repeating-linear-gradient(90deg,
-    rgba(0,0,0,.20) 0 2px,transparent 2px 26px);
-  opacity:.5;
+/* 拱窗外再套一圈细线，像招牌的描边灯管 */
+.scene.arched .scene-inner::after{
+  content:"";position:absolute;inset:calc(-6 * var(--u));
+  border-radius:inherit;pointer-events:none;
+  border:1px solid color-mix(in srgb,var(--win-c,var(--arch)) 42%,transparent);
+  opacity:.55;
 }
 
-/* 涂鸦笔画线条：手绘感的凌乱斜线，营造"怪盗"动感 */
-.strokes{position:absolute;inset:0;z-index:1;pointer-events:none;
-  overflow:hidden;opacity:.5;}
-.strokes svg{position:absolute;width:100%;height:100%;}
-.strokes path,.strokes line{
-  stroke:var(--accent);fill:none;stroke-linecap:round;
+/* ---- 拱窗开幕 ----
+   拱窗是每屏的画框，是最重要的一次构图动作，之前它从第 0 帧就静止在那里
+   ——等于把这道动作整个省掉了。这里让它从下方抬起并淡入，外圈灯管再晚
+   一拍亮起，形成"窗被推开 → 描边灯管跟着点亮"的两段感。
+
+   注意用 **translate / scale 两个独立属性**，不要用 transform：
+   .scene-inner 身上挂着视差的 transform，动画会把它整个顶掉
+   （`both` 填充模式下甚至永久失效）。独立属性与 transform 是叠加的。 */
+.scene.arched.anim .scene-inner{
+  animation:winIn .8s cubic-bezier(.22,1.02,.32,1) both;
+}
+.scene.arched.anim .scene-inner::after{
+  animation:ringIn .55s ease-out .3s both;
+}
+@keyframes winIn{
+  from{opacity:0;translate:0 36px;scale:.97;}
+  to{opacity:1;translate:0 0;scale:1;}
+}
+@keyframes ringIn{from{opacity:0;}to{opacity:.55;}}
+/* 窗色金 / 红交替，和背景构图的主色呼应。
+   钩子用 class（.win-red）而不是 [data-scene="…"]：
+   data-scene 只属于 section，混进 CSS 会污染按它提取场景列表的代码。 */
+.scene.win-red{--win-c:var(--arch-2);}
+
+/* ============================================================ 每屏背景
+   规则：**母题恒定，构图每屏不同**。
+   母题只有这几样（全部来自麦当劳品牌）——拱形 ∩ / 同心圆环 / 放射光束 /
+   斜向条纹 / 圆点长廊 / 水平光带，颜色只在「金」与「红」之间交替。
+   每屏挑一两种重新编排位置、朝向、尺度，于是 12 屏各有各的样子，
+   但一眼仍是同一份报告（纹理层 .grain/.vignette 全局一致，是主题的锚）。
+
+   拱形用 border 画而不是拉伸 SVG：SVG 用 preserveAspectRatio="none" 会在宽屏上
+   横向变形，看起来就是几道随机污渍。CSS 的 aspect-ratio 保证比例恒定。
+   注意：只取「拱形」这一形状语言，不复制 M 商标图形（那是注册商标）。
+   ========================================================================= */
+.backdrop{
+  /* 上下各留 8vh 出血：视差会让背景跟着位移，不留边就会露底 */
+  position:absolute;left:0;right:0;top:-8vh;height:calc(100% + 16vh);
+  z-index:0;pointer-events:none;overflow:hidden;
+  --bd-c:var(--arch);            /* 本屏背景主色：金 / 红 交替 */
+  --bd:clamp(20px,4.6vw,54px);   /* 拱形描边粗细 */
+}
+.backdrop::before,.backdrop::after{content:"";position:absolute;}
+
+/* ---- 0 封面：招牌拱门。双弧同心，居中，顶部聚光 ---- */
+.bd-cover{
+  background:radial-gradient(ellipse 70% 50% at 50% 18%,var(--bd-wash) 0%,transparent 72%);
+}
+.bd-cover::before{
+  left:50%;top:55%;transform:translate(-50%,-50%);
+  width:min(132vw,1020px);aspect-ratio:2/1;
+  border:clamp(26px,5.2vw,60px) solid var(--bd-c);border-bottom:none;
+  border-radius:50% 50% 0 0/100% 100% 0 0;opacity:.34;
+}
+.bd-cover::after{
+  left:50%;top:55%;transform:translate(-50%,-50%);
+  width:min(94vw,700px);aspect-ratio:2/1;
+  border:clamp(10px,2vw,24px) solid var(--arch-2);border-bottom:none;
+  border-radius:50% 50% 0 0/100% 100% 0 0;opacity:.26;
 }
 
-/* 网格 / 噪点 / 暗角 */
-.grid-lines{
-  position:absolute;inset:0;z-index:0;pointer-events:none;
-  background-image:
-    linear-gradient(var(--grid) 1px,transparent 1px),
-    linear-gradient(90deg,var(--grid) 1px,transparent 1px);
-  background-size:52px 52px;
-  mask-image:radial-gradient(ellipse at 50% 45%,#000 20%,transparent 78%);
-  -webkit-mask-image:radial-gradient(ellipse at 50% 45%,#000 20%,transparent 78%);
-}
+/* ---- 1 总览：拱压在左下角出画，光斑跑到右上 ---- */
+.bd-overview{--bd-c:var(--arch-2);
+  background:radial-gradient(circle at 86% 12%,var(--bd-wash) 0%,transparent 58%);}
+.bd-overview::before{
+  left:-16%;bottom:-12%;width:min(96vw,760px);aspect-ratio:2/1;
+  border:var(--bd) solid var(--bd-c);border-bottom:none;
+  border-radius:50% 50% 0 0/100% 100% 0 0;opacity:.30;}
+
+/* ---- 2 花费：巨大圆弧从底部托起，像托盘垫纸 ---- */
+.bd-spend{
+  background:radial-gradient(ellipse 90% 54% at 50% 100%,var(--bd-wash) 0%,transparent 72%);}
+.bd-spend::before{
+  left:50%;bottom:-36%;transform:translateX(-50%);
+  width:min(150vw,1120px);aspect-ratio:2/1;
+  border:clamp(20px,5vw,52px) solid var(--bd-c);border-bottom:none;
+  border-radius:50% 50% 0 0/100% 100% 0 0;opacity:.32;}
+
+/* ---- 3 热量：斜向条纹带，模拟"上升"的动势 ---- */
+.bd-calories{--bd-c:var(--arch-2);
+  background:radial-gradient(circle at 14% 84%,var(--bd-wash) 0%,transparent 56%);}
+.bd-calories::before{inset:-20%;
+  background:repeating-linear-gradient(45deg,
+    var(--bd-c) 0 3px,transparent 3px 26px);
+  opacity:.20;}
+
+/* ---- 4 品类：同心圆环，呼应本屏的环形占比图 ---- */
+.bd-category{
+  background:radial-gradient(circle at 50% 46%,var(--bd-wash) 0%,transparent 64%);}
+.bd-category::before{inset:-30%;
+  background:repeating-radial-gradient(circle at 50% 50%,
+    transparent 0 44px,var(--bd-c) 44px 47px);
+  opacity:.18;}
+
+/* ---- 5 单品：右侧一根竖向胶囊色条，像榜单的刻度轨 ---- */
+.bd-top_items{
+  background:linear-gradient(90deg,transparent 0%,var(--bd-wash) 70%,var(--bd-wash) 100%);}
+.bd-top_items::before{
+  right:7%;top:-8%;bottom:-8%;width:clamp(54px,13vw,140px);
+  background:var(--bd-c);opacity:.24;border-radius:var(--r-pill);}
+
+/* ---- 6 时间线：上暖下深（一天的光），中间一条水平光带 + 一轮"刻度" ---- */
+.bd-time_of_day{
+  background:linear-gradient(180deg,var(--bd-wash) 0%,transparent 44%,rgba(0,0,0,.26) 100%);}
+.bd-time_of_day::before{
+  left:0;right:0;top:46%;height:3px;background:var(--bd-c);opacity:.38;}
+.bd-time_of_day::after{
+  left:50%;top:46%;transform:translate(-50%,-50%);
+  width:clamp(120px,30vw,260px);aspect-ratio:1/1;border-radius:50%;
+  border:var(--bd) solid var(--bd-c);opacity:.22;}
+
+/* ---- 7 星期：底部一排七个拱，像拱门长廊（7 列圆点长廊） ---- */
+.bd-weekday{
+  background:radial-gradient(ellipse 80% 46% at 50% 100%,var(--bd-wash) 0%,transparent 70%);}
+.bd-weekday::before{
+  left:0;right:0;bottom:0;height:clamp(58px,14vh,140px);
+  background-image:radial-gradient(circle at 50% 100%,var(--bd-c) 0 5.5%,transparent 6%);
+  background-size:14.2857% 100%;   /* 100/7 → 七列 */
+  opacity:.34;}
+
+/* ---- 8 那些日子：拱推到右侧出画，左侧一条时间轴 ---- */
+.bd-story{--bd-c:var(--arch-2);
+  background:radial-gradient(circle at 18% 24%,var(--bd-wash) 0%,transparent 54%);}
+.bd-story::before{
+  right:-24%;top:12%;width:min(86vw,680px);aspect-ratio:2/1;
+  border:var(--bd) solid var(--bd-c);border-bottom:none;
+  border-radius:50% 50% 0 0/100% 100% 0 0;opacity:.30;}
+.bd-story::after{
+  left:0;right:40%;top:50%;height:3px;background:var(--bd-c);opacity:.40;}
+
+/* ---- 9 高光：放射光束，聚光灯打下来 ---- */
+.bd-highlights{
+  background:radial-gradient(circle at 50% 40%,var(--bd-wash) 0%,transparent 64%);}
+.bd-highlights::before{inset:-40%;
+  background:repeating-conic-gradient(from 0deg at 50% 50%,
+    var(--bd-c) 0deg 3deg,transparent 3deg 30deg);
+  opacity:.18;}
+
+/* ---- 10 人格：六束放射 + 一圈正圆，呼应本屏的六维雷达图 ---- */
+.bd-persona{--bd-c:var(--arch-2);
+  background:radial-gradient(circle at 50% 50%,var(--bd-wash) 0%,transparent 60%);}
+.bd-persona::before{inset:-40%;
+  background:repeating-conic-gradient(from 30deg at 50% 50%,
+    var(--bd-c) 0deg 3.5deg,transparent 3.5deg 60deg);
+  opacity:.18;}
+.bd-persona::after{
+  left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(86vw,620px);aspect-ratio:1/1;border-radius:50%;
+  border:3px solid var(--arch);opacity:.24;}
+
+/* ---- 11 尾声：拱沉到画面外，顶部渐暗，落幕 ---- */
+.bd-outro{
+  background:linear-gradient(180deg,rgba(0,0,0,.32) 0%,transparent 40%,var(--bd-wash) 100%);}
+.bd-outro::before{
+  left:50%;bottom:-46%;transform:translateX(-50%);
+  width:min(140vw,1060px);aspect-ratio:2/1;
+  border:clamp(22px,5vw,54px) solid var(--bd-c);border-bottom:none;
+  border-radius:50% 50% 0 0/100% 100% 0 0;opacity:.34;}
+
+/* ---- 空态：与封面共用拱门，但更淡（还没开局） ---- */
+.bd-empty{--bd-c:var(--arch);
+  background:radial-gradient(ellipse 62% 46% at 50% 26%,var(--bd-wash) 0%,transparent 72%);}
+.bd-empty::before{
+  left:50%;top:58%;transform:translate(-50%,-50%);
+  width:min(120vw,900px);aspect-ratio:2/1;
+  border:var(--bd) solid var(--bd-c);border-bottom:none;
+  border-radius:50% 50% 0 0/100% 100% 0 0;opacity:.20;}
+/* 噪点 / 暗角 */
 .grain{
   position:absolute;inset:0;z-index:2;pointer-events:none;opacity:var(--grain-op);
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 .vignette{
   position:absolute;inset:0;z-index:2;pointer-events:none;
-  background:radial-gradient(ellipse at 50% 50%,transparent 46%,rgba(0,0,0,.55) 100%);
+  background:radial-gradient(ellipse at 50% 48%,transparent 54%,rgba(0,0,0,.40) 100%);
 }
 [data-theme="light"] .vignette{
-  background:radial-gradient(ellipse at 50% 50%,transparent 52%,rgba(0,0,0,.16) 100%);
+  background:radial-gradient(ellipse at 50% 48%,transparent 58%,rgba(0,0,0,.10) 100%);
 }
 
 /* 光晕 */
@@ -132,187 +394,298 @@ body{
 }
 
 /* 粒子 */
-.particle{
-  position:absolute;border-radius:50%;background:var(--particle);
-  opacity:var(--p-op,.4);animation:floatUp linear infinite;
-  will-change:transform,opacity;
-}
-@keyframes floatUp{
-  0%{transform:translateY(0) scale(.6);opacity:0;}
-  12%{opacity:var(--p-op,.4);}
-  88%{opacity:var(--p-op,.4);}
-  100%{transform:translateY(-118vh) scale(1);opacity:0;}
+/* 粒子：改由 canvas 绘制（#fx），见 deck.js。
+   canvas 版能做物理（上浮 + 侧摆 + 呼吸）和鼠标交互，
+   而且只跑一个 rAF 循环，比几十个 DOM 节点各跑一条 CSS 动画更省。 */
+#fx{
+  position:absolute;inset:0;width:100%;height:100%;
+  z-index:6;pointer-events:none;
 }
 
-/* 角落插画 */
-.deco{
-  position:absolute;z-index:1;pointer-events:none;opacity:.9;
-  right:max(3vw,10px);bottom:max(5vh,16px);
-  filter:drop-shadow(0 14px 34px rgba(0,0,0,.55));
+/* 品牌插画：每屏一张呼应主题的吉祥物 / 道具（素材见 render/media.py）。
+   层级刻意压在 .scene-inner(3) **之下**：拱窗是半透明的，插画于是读起来
+   像「窗外那层场景」，永远不会盖住文字——安全，也有纵深。 */
+.art{
+  position:absolute;z-index:2;pointer-events:none;
+  background-repeat:no-repeat;background-position:center bottom;
+  background-size:contain;
+  filter:drop-shadow(0 18px 40px rgba(0,0,0,.42));
+  animation:bob 5.4s ease-in-out infinite;
 }
-.deco svg{display:block;width:clamp(64px,17vw,116px)!important;height:auto;}
-.bob{animation:bob 5.2s ease-in-out infinite;}
+.art-right{
+  right:calc(10 * var(--u));bottom:calc(28 * var(--u));
+  width:calc(122 * var(--u));height:calc(122 * var(--u));
+}
+.art-left{
+  left:calc(10 * var(--u));bottom:calc(28 * var(--u));
+  width:calc(122 * var(--u));height:calc(122 * var(--u));
+  animation-delay:-2.2s;      /* 左右两侧错开，不要同步晃 */
+}
+/* 居中**不能用 transform**：bob 动画本身就在动 transform，会被覆盖掉。
+   用 auto 外边距居中。 */
+.art-hero{
+  left:0;right:0;margin:0 auto;
+  bottom:calc(22 * var(--u));
+  width:calc(206 * var(--u));height:calc(206 * var(--u));
+  filter:drop-shadow(0 26px 56px rgba(0,0,0,.5));
+}
+.bob{animation:bob 5.4s ease-in-out infinite;}
 @keyframes bob{0%,100%{transform:translateY(0);}50%{transform:translateY(-12px);}}
 .sway{animation:sway 6.4s ease-in-out infinite;}
 @keyframes sway{0%,100%{transform:rotate(-3deg) translateY(0);}50%{transform:rotate(3deg) translateY(-8px);}}
 
-/* ============================================================ P5R 排版 */
+/* ============================================================ 麦当劳排版 */
 
-/* 章节标签：红底白字斜切小标签 */
+/* 章节标签：胶囊形。不倾斜——拼贴歪斜是海报朋克的语言 */
 .kicker{
   display:inline-block;
-  padding:6px 18px;
-  background:var(--accent);color:#fff;
-  font-size:clamp(11px,2.7vw,13px);font-weight:900;
-  letter-spacing:.16em;
-  transform:rotate(calc(var(--slab) * -1));
-  box-shadow:5px 5px 0 rgba(0,0,0,.4);
+  padding:var(--pad-chip);
+  background:var(--accent);color:var(--accent-ink);
+  border-radius:var(--r-pill);
+  font-size:var(--fs-kicker);font-weight:900;
+  letter-spacing:.14em;
+  box-shadow:0 6px 18px var(--glow);
   white-space:nowrap;
 }
 
-/* 大字金句（P5R「绑架信」式：逐字错位、大小不一） */
+/* 大字金句：字重要重、行距要松，但不刻意错位 */
 .rant{
-  font-size:clamp(26px,7.6vw,58px);
-  font-weight:900;line-height:1.16;letter-spacing:-.01em;
+  font-size:var(--fs-rant);
+  font-weight:900;line-height:1.22;letter-spacing:.005em;
   text-wrap:balance;
   margin:0;
 }
 .rant b{color:var(--accent);}
-.rant .tilt{display:inline-block;transform:rotate(-3deg);}
+/* .tilt 保留类名但不再倾斜：麦当劳的活泼靠圆角和颜色，不靠歪斜 */
+.rant .tilt{display:inline-block;color:var(--accent);}
 .rant .big{font-size:1.3em;line-height:1;}
 .rant .sm{font-size:.64em;font-weight:700;color:var(--muted);}
 
-/* 「绑架信」感：主标题每行轻微左右错位，但整体保持居中轴 */
+/* 副标题 / 数据句：贴在主数字正下方当注释读。
+   负外边距让它向 hero 靠拢，与下方大字金句之间反而拉开——
+   于是一屏读起来是「一坨数 + 一句解释」然后「一句结论」。 */
+.sub{
+  font-size:var(--fs-sub);
+  font-weight:700;letter-spacing:.03em;line-height:1.75;
+  color:var(--muted);
+  /* 原来是 32ch——大约 260px，日期一类的长句必被折断成两行，
+     屏内白白多出一行高。放宽到能装下一句话，仍限制行长以免贴边。 */
+  max-width:min(100%,48ch);
+  margin-top:calc(-3 * var(--u));
+}
+.sub b,.sub em{font-style:normal;color:var(--text);font-weight:900;}
+.sub em{color:var(--accent);}
+
+/* 封面主标题：比正文金句更大，行距更紧（一屏之内放得下三行） */
 .rant.rant-cover{
-  font-size:clamp(34px,10.6vw,84px);
-  letter-spacing:-.02em;
-  line-height:1.06;
+  font-size:var(--fs-rant-cover);
+  letter-spacing:.01em;
+  line-height:1.1;
 }
 .rant.rant-cover .tilt{
   color:var(--accent);
-  text-shadow:3px 3px 0 rgba(0,0,0,.45);
+  text-shadow:0 0 30px var(--glow);
 }
 
-/* 封面：年份衬底水印 */
+/* 封面：年份衬底水印（描边金黄，像招牌灯管的轮廓） */
 .cover-year{
   position:relative;
-  font-size:clamp(72px,24vw,190px);
+  font-size:var(--fs-year);
   font-weight:900;line-height:.82;letter-spacing:.02em;
+  font-family:var(--num-font);
   color:transparent;
   -webkit-text-stroke:2px var(--accent);
-  opacity:.22;
+  opacity:.26;
   margin:-.18em 0 -.30em;
   pointer-events:none;user-select:none;
 }
 
-/* 封面专属：内容整体上移，给底部装饰让位 */
-.scene-cover .scene-inner{gap:clamp(8px,1.5vh,16px);justify-content:center;}
-.scene-cover .deco{opacity:.16;right:-6px;bottom:-10px;z-index:0;}
-.scene-cover .deco svg{width:clamp(120px,42vw,240px)!important;}
+/* 封面 / 空态：内容居中，插画也居中时，插画会压住「数据来源」「授权声明」
+   这类居中的小字（实测在桌面上直接糊成一团）。
+   所以封面把大插画挪到右下角当彩蛋，中心完整让给文字。 */
+.scene-cover .scene-inner{
+  gap:calc(12 * var(--u));justify-content:center;
+  padding-bottom:calc(40 * var(--u));
+}
+.scene-cover .art-hero{
+  left:auto;right:calc(12 * var(--u));margin:0;
+  bottom:calc(58 * var(--u));
+  width:calc(148 * var(--u));height:calc(148 * var(--u));
+  opacity:.95;
+}
 
-/* 超大数字主视觉 */
+/* 超大数字主视觉：金黄 + 系统圆体，圆润厚重（不再用硬边错位阴影） */
 .hero{display:flex;align-items:baseline;justify-content:center;gap:.16em;
   flex-wrap:wrap;}
 .hero-num{
-  font-size:clamp(56px,17vw,150px);
-  font-weight:900;line-height:.9;letter-spacing:-.045em;
-  color:var(--text);
-  text-shadow:4px 4px 0 var(--accent),8px 8px 0 rgba(0,0,0,.32);
+  font-family:var(--num-font);
+  font-size:var(--fs-hero);
+  font-weight:900;line-height:.92;letter-spacing:-.012em;
+  color:var(--accent);
+  text-shadow:0 8px 34px var(--glow);
 }
-.hero-num.acc{color:var(--accent);text-shadow:4px 4px 0 rgba(0,0,0,.4);}
-.hero-num.sm{font-size:clamp(40px,11vw,92px);}
+.hero-num.acc{color:var(--accent-2);text-shadow:0 8px 30px var(--glow);}
+.hero-num.sm{font-size:var(--fs-hero-sm);}
 /* 宽数字（5 位以上，如 21,273）：收窄字号避免窄屏溢出 */
-.hero-num.wide{font-size:clamp(38px,11.5vw,104px);letter-spacing:-.055em;}
-.hero-num.sm.wide{font-size:clamp(32px,9vw,72px);}
+.hero-num.wide{font-size:var(--fs-hero-wide);letter-spacing:-.03em;}
+.hero-num.sm.wide{font-size:var(--fs-hero-sm-wide);}
 .hero-unit{
-  font-size:clamp(14px,3.6vw,22px);font-weight:800;
+  font-size:var(--fs-hero-unit);font-weight:800;
   color:var(--muted);letter-spacing:.06em;
 }
 
-/* 次级标题（P5R 斜切底衬） */
+/* 次级标题：胶囊底衬（原来是斜切色块） */
 .title-slab{
   display:inline-block;position:relative;
-  font-size:clamp(19px,5vw,34px);font-weight:900;line-height:1.3;
-  padding:2px 16px;
+  font-size:var(--fs-slab);font-weight:900;line-height:1.3;
+  padding:calc(4 * var(--u)) calc(18 * var(--u));border-radius:var(--r-pill);
 }
 .title-slab::before{
-  content:"";position:absolute;z-index:-1;
-  left:-6px;right:-6px;top:16%;bottom:8%;
-  background:var(--accent);opacity:.9;
-  transform:rotate(calc(var(--slab) * -.6)) skewX(-6deg);
+  content:"";position:absolute;z-index:-1;inset:0;
+  background:var(--accent);opacity:.92;
+  border-radius:var(--r-pill);
 }
 .title-slab em{font-style:normal;color:var(--accent-ink);}
 
 /* 正文小字 */
 .line{
-  font-size:clamp(13px,3.4vw,17px);color:var(--muted);
-  line-height:1.9;max-width:34ch;
+  font-size:var(--fs-line);color:var(--muted);
+  line-height:1.9;max-width:min(100%,46ch);
 }
 .line b{color:var(--text);font-weight:800;}
 .line .hl{color:var(--accent);font-weight:900;}
 
 /* 小字注脚 */
 .footnote{
-  font-size:clamp(10px,2.6vw,12px);color:var(--faint);
-  line-height:1.7;max-width:38ch;
+  font-size:var(--fs-foot);color:var(--faint);
+  line-height:1.7;max-width:min(100%,46ch);
 }
+/* 隐私警示：真实数据的报告要先提醒「这份文件能转发给谁」。
+   用 --red 而不是 --accent-2——亮色主题下 accent-2 是金黄，压在奶油底上看不清。 */
+.footnote.warn{color:var(--red);font-weight:800;}
+.footnote .check{color:var(--accent);font-weight:900;}
+/* 封面落款：正式全名（麦门年度账本 McWrapped · 个人年度报告 / Annual Review）。
+   比普通注脚重一档、把字距放开，读起来像书的版权页而不是一行小字。 */
+.footnote.title{
+  color:var(--text);font-weight:800;letter-spacing:.16em;
+}
+/* 封面的注脚可以占满整行：46ch 是为了正文可读性设的，用在
+   「数据来源 / 免责声明」这种整句上会折出"半个短语"（实测把
+   「可放心转发」折成了「可放心转 / 发」）。 */
+.scene-cover .footnote{max-width:min(100%,68ch);}
 
 /* ============================================================ 数据卡 */
 .tiles{
-  display:grid;gap:clamp(8px,1.6vw,14px);width:100%;
-  /* 默认两列：4 张卡刚好 2×2，不留孤儿；窄屏自然降成一列 */
+  display:grid;gap:calc(8 * var(--u));width:100%;
+  /* 默认两列：4 张卡刚好 2×2，不留孤儿。
+     注意：这里**不再有窄屏降一列**的媒体查询——画布整体等比缩放，
+     375 宽的设计在 320 宽的屏上也一样排得下，加降级反而会偏离设计稿。 */
   grid-template-columns:repeat(2,minmax(0,1fr));
 }
 .tiles.one{grid-template-columns:1fr;}
 .tiles.three{grid-template-columns:repeat(3,minmax(0,1fr));}
-/* 卡数多时（≥5）自动三列，避免排成很长的一列 */
-.tiles.dense{grid-template-columns:repeat(auto-fit,minmax(min(30%,110px),1fr));}
-@media (max-width:360px){
-  .tiles,.tiles.three{grid-template-columns:1fr;}
-}
+/* 卡数多时（≥5）自动多列，避免排成很长的一列 */
+.tiles.dense{grid-template-columns:repeat(auto-fit,minmax(min(30%,calc(78 * var(--u))),1fr));}
 .tile{
   position:relative;
   background:var(--panel);
-  border:1px solid var(--border);
-  border-left:4px solid var(--accent);
-  border-radius:2px;
-  padding:clamp(9px,2vw,15px);
+  border:calc(1 * var(--u)) solid var(--border);
+  border-top:calc(3 * var(--u)) solid var(--accent);
+  border-radius:var(--r-card);
+  padding:var(--pad-card);
   text-align:left;
   min-width:0;
+  overflow:hidden;
+}
+/* 卡片右上角一小段拱形：把金拱门的形状母题落到最小单元上 */
+.tile::after{
+  content:"";position:absolute;right:calc(-12 * var(--u));top:calc(-12 * var(--u));
+  width:calc(34 * var(--u));height:calc(34 * var(--u));border-radius:50%;
+  border:calc(4 * var(--u)) solid var(--arch);opacity:.14;
 }
 .tile-k{
-  font-size:clamp(9px,2.4vw,11px);font-weight:800;
+  font-size:var(--fs-tile-k);font-weight:800;
   color:var(--muted);letter-spacing:.1em;text-transform:uppercase;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 .tile-v{
-  font-size:clamp(16px,4.2vw,25px);font-weight:900;
-  color:var(--text);line-height:1.2;margin-top:3px;
+  font-size:var(--fs-tile-v);font-weight:900;
+  color:var(--text);line-height:1.2;margin-top:calc(3 * var(--u));
   word-break:break-word;
   /* 长店名等文本最多两行，超出省略——卡片高度可控 */
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
   overflow:hidden;
 }
 /* 纯数字/金额用更大的字号 */
-.tile-v.num{font-size:clamp(20px,5.2vw,30px);-webkit-line-clamp:1;
+.tile-v.num{font-size:var(--fs-tile-num);-webkit-line-clamp:1;
+  font-family:var(--num-font);
   font-variant-numeric:tabular-nums;}
 .tile-v.acc{color:var(--accent);}
 .tile-d{
-  font-size:clamp(9px,2.4vw,11.5px);color:var(--faint);
-  margin-top:4px;line-height:1.55;
+  font-size:var(--fs-tile-d);color:var(--faint);
+  margin-top:calc(4 * var(--u));line-height:1.55;
 }
+/* 同一拍里的卡片错落入场：4 张卡一起"啪"地出现是最廉价的做法，
+   隔 70ms 一张才有"逐张落位"的手感。用 nth-child 给序号，
+   再与引擎写的 --delay 相加，两层延迟互不干扰。 */
+.tiles .tile{animation-delay:calc(var(--delay,0ms) + var(--d,0ms));}
+.tiles .tile:nth-child(2){--d:70ms;}
+.tiles .tile:nth-child(3){--d:140ms;}
+.tiles .tile:nth-child(4){--d:210ms;}
+.tiles .tile:nth-child(5){--d:280ms;}
 
 /* ============================================================ 图表 */
 .chart{width:100%;height:auto;display:block;overflow:visible;}
+/* 雷达图(0.80) / 热力图(0.72) 这类「接近方形」的图是本版最大的高度黑洞：
+   SVG 按 viewBox 比例随宽度缩放，420px 宽 → 300px 高，一屏就没了。
+   所以**同时用 vh 卡住它的宽度**——宽度被高度卡住，高度才被卡住。
+   （折线/条形图比例约 0.32，是"宽而扁"的，不受此限，仍走 .chart-box 铺满。） */
+.chart-narrow{
+  width:100%;max-width:min(var(--w-chart),100%);
+  background:var(--panel);border:calc(1 * var(--u)) solid var(--border);
+  border-radius:var(--r-card);
+  padding:var(--pad-panel);position:relative;
+}
+.chart-narrow::before{
+  content:"";position:absolute;left:calc(16 * var(--u));top:calc(-1 * var(--u));
+  width:calc(46 * var(--u));height:calc(3 * var(--u));
+  background:var(--accent);border-radius:0 0 var(--r-pill) var(--r-pill);
+}
 .chart-box{
   width:100%;background:var(--panel);
-  border:1px solid var(--border);border-radius:2px;
-  padding:clamp(10px,2.4vw,18px);
+  border:calc(1 * var(--u)) solid var(--border);border-radius:var(--r-card);
+  padding:var(--pad-box);
   position:relative;
 }
 .chart-box::before{
-  content:"";position:absolute;left:0;top:0;width:52px;height:4px;
-  background:var(--accent);
+  content:"";position:absolute;left:calc(16 * var(--u));top:calc(-1 * var(--u));
+  width:calc(46 * var(--u));height:calc(3 * var(--u));
+  background:var(--accent);border-radius:0 0 var(--r-pill) var(--r-pill);
+}
+/* 环形图 1:1 是第二个高度黑洞，但**不能靠卡住 .donut-wrap 的宽度**来解决：
+   容器一窄，右侧图例就被挤到图下面折成两行，反而更高（实测 382px）。
+   正确做法是只卡住 SVG 自身的尺寸，让图例继续并排。
+   尺寸写在这里而不是 charts.py 的行内样式里——行内样式会挡住桌面版式的覆盖。 */
+.donut-wrap{
+  display:flex;gap:calc(14 * var(--u));
+  align-items:center;justify-content:center;flex-wrap:wrap;width:100%;
+}
+.donut-svg{max-width:calc(150 * var(--u));flex:0 1 calc(150 * var(--u));}
+/* 图例：之前只有 HTML 没有样式，是一处欠账，顺手补齐 */
+.legend{flex:1 1 calc(130 * var(--u));min-width:calc(110 * var(--u));
+  display:flex;flex-direction:column;gap:calc(7 * var(--u));text-align:left;}
+.legend-row{
+  display:flex;align-items:center;gap:calc(7 * var(--u));
+  font-size:calc(11 * var(--u));color:var(--muted);font-weight:700;
+  white-space:nowrap;
+}
+.legend-dot{
+  flex:0 0 auto;width:calc(9 * var(--u));height:calc(9 * var(--u));
+  border-radius:calc(3 * var(--u));
+}
+.legend-val{
+  margin-left:auto;color:var(--text);font-weight:800;
+  font-variant-numeric:tabular-nums;
 }
 
 /* 描边入场 */
@@ -323,7 +696,7 @@ body{
 }
 @keyframes drawIn{to{stroke-dashoffset:0;}}
 
-/* P5R：元素被"甩"进画面（斜切位移 + 轻微旋转） */
+/* 上浮淡入 */
 [data-anim="fade"]{opacity:0;}
 [data-anim="fade"].anim-in{
   animation:fadeUp var(--dur,.6s) cubic-bezier(.22,.61,.36,1) forwards;
@@ -334,36 +707,50 @@ body{
   to{opacity:1;transform:none;}
 }
 
+/* 放大淡入：带一点回弹，但不旋转（旋转属于海报风的"甩"） */
 [data-anim="scale"]{opacity:0;transform:scale(.86);}
 [data-anim="scale"].anim-in{
-  animation:scaleIn var(--dur,.65s) cubic-bezier(.22,1.2,.36,1) forwards;
+  animation:scaleIn var(--dur,.65s) var(--pop-ease) forwards;
   animation-delay:var(--delay,0ms);
 }
 @keyframes scaleIn{
-  from{opacity:0;transform:scale(.86) rotate(-2deg);}
+  from{opacity:0;transform:scale(.86);}
   to{opacity:1;transform:none;}
 }
 
-/* 斜切滑入：P5R 招牌，从侧向甩入并带旋转 */
-[data-anim="slash"]{opacity:0;transform:translateX(-64px) rotate(-9deg) skewX(9deg);}
-[data-anim="slash"].anim-in{
-  animation:slashIn .58s cubic-bezier(.16,.9,.3,1) forwards;
+/* 弹性弹入（取代原来的 slash 斜切甩入）：麦当劳的活泼感来自回弹，不是歪斜 */
+[data-anim="pop"]{opacity:0;transform:scale(.72) translateY(10px);}
+[data-anim="pop"].anim-in{
+  animation:popIn .54s var(--pop-ease) forwards;
   animation-delay:var(--delay,0ms);
 }
-@keyframes slashIn{
-  0%{opacity:0;transform:translateX(-64px) rotate(-9deg) skewX(9deg);}
-  62%{opacity:1;transform:translateX(6px) rotate(1.5deg) skewX(-2deg);}
-  100%{opacity:1;transform:none;}
+@keyframes popIn{
+  0%{opacity:0;transform:scale(.72) translateY(10px);}
+  60%{opacity:1;transform:scale(1.06) translateY(0);}
+  100%{opacity:1;transform:scale(1);}
 }
 
-/* 从上落下砸入 */
-[data-anim="slide"]{opacity:0;transform:translateY(-42px) scale(1.06);}
+/* 落定：主数字专用。比通用的 scale pop 更有"重量"——
+   从下方抬起来、轻微放大过冲、再收住。
+   缓动用 y2>1 的贝塞尔制造过冲，而不是靠三帧关键帧硬写。 */
+[data-anim="rise"]{opacity:0;transform:translateY(24px) scale(.95);}
+[data-anim="rise"].anim-in{
+  animation:riseIn .92s cubic-bezier(.2,1.28,.3,1) forwards;
+  animation-delay:var(--delay,0ms);
+}
+@keyframes riseIn{
+  from{opacity:0;transform:translateY(24px) scale(.95);}
+  to{opacity:1;transform:none;}
+}
+
+/* 从上落下（带回弹，不是"砸"） */
+[data-anim="slide"]{opacity:0;transform:translateY(-42px) scale(1.04);}
 [data-anim="slide"].anim-in{
-  animation:slideIn .55s cubic-bezier(.2,1.1,.35,1) forwards;
+  animation:slideIn .58s var(--pop-ease) forwards;
   animation-delay:var(--delay,0ms);
 }
 @keyframes slideIn{
-  0%{opacity:0;transform:translateY(-42px) scale(1.06);}
+  0%{opacity:0;transform:translateY(-42px) scale(1.04);}
   70%{opacity:1;transform:translateY(4px) scale(.995);}
   100%{opacity:1;transform:none;}
 }
@@ -375,94 +762,147 @@ body{
 }
 @keyframes growX{to{transform:scaleX(1);}}
 
-/* 环形扇区 */
-.donut-seg{stroke-dashoffset:var(--circ);transition:none;}
-.scene.anim .donut-seg{
-  transition:stroke-dashoffset 1.1s cubic-bezier(.35,0,.2,1);
-  stroke-dashoffset:var(--offset);
+/* 环形扇区：**扇区是「从自己的起点长出来」的，不是「转进来」的。**
+   起点用 --start 钉死，动画只把 dasharray 的实线段从 0 拉到 --len。
+
+   为什么不能用 dashoffset 做位移：dasharray 的「实线 + 空档」正好等于整圈，
+   位移只会让扇区绕着圆圈跑；更糟的是四段的终点都落在同一个 dashoffset
+   （circ - len）上，于是四段**全部从 12 点开始画、层层叠在一起**——
+   屏幕上只剩最长的那一段，其余位置露出空轨道，看上去就像「少统计了半个饼」。
+
+   只在 html.deck-ready（JS 就绪）后才接管；没跑 JS 时完全不插手，
+   直接用 SVG 内联属性里那份「已完成」的形态，静态也读得对。 */
+html.deck-ready .donut-seg{
+  stroke-dashoffset:var(--start,0);
+  stroke-dasharray:0 var(--circ,1000);
+  transition:none;
+}
+html.deck-ready .scene.anim .donut-seg{
+  transition:stroke-dasharray 1.1s cubic-bezier(.35,0,.2,1);
+  stroke-dasharray:var(--len) var(--circ);
 }
 
 /* 条形进度 */
 .prows{display:flex;flex-direction:column;gap:clamp(7px,1.5vw,11px);width:100%;}
 .prow{display:flex;align-items:center;gap:10px;font-size:clamp(11px,2.9vw,13px);}
 .prow-k{flex:0 0 auto;width:5.4em;text-align:right;color:var(--muted);font-weight:700;}
-.prow-track{flex:1 1 auto;height:11px;background:var(--panel-2);overflow:hidden;
-  border-radius:1px;}
+.prow-track{flex:1 1 auto;height:12px;background:var(--panel-2);overflow:hidden;
+  border-radius:var(--r-pill);}
 .prow-fill{
   display:block;height:100%;background:var(--accent);
   transform-origin:left center;
 }
 .prow-v{flex:0 0 auto;width:3.6em;text-align:left;font-weight:800;color:var(--text);}
 
-/* ============================================================ 标签 */
-.tags{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;}
+/* ============================================================ 标签 / 按钮 */
+.tags{display:flex;flex-wrap:wrap;gap:calc(8 * var(--u));justify-content:center;}
 .tag{
-  font-size:clamp(11px,2.8vw,13px);padding:5px 14px;
-  border:2px solid var(--border);color:var(--text);
+  font-size:calc(11 * var(--u));padding:calc(5 * var(--u)) calc(13 * var(--u));
+  border:calc(2 * var(--u)) solid var(--border);color:var(--text);
   background:transparent;white-space:nowrap;font-weight:700;
-  transform:rotate(-2deg);
+  border-radius:var(--r-pill);
 }
 .tag.hot{
-  border-color:var(--accent);background:var(--accent);color:#fff;
-  transform:rotate(2deg);box-shadow:3px 3px 0 rgba(0,0,0,.35);
+  border-color:var(--accent);background:var(--accent);color:var(--accent-ink);
+  box-shadow:0 4px 14px var(--glow);
 }
+
+/* 主按钮：金黄胶囊（CTA 用品牌主色，是麦当劳最标准的做法） */
+.btn{
+  font-family:inherit;font-weight:900;cursor:pointer;
+  font-size:calc(14 * var(--u));
+  padding:calc(11 * var(--u)) calc(26 * var(--u));
+  background:var(--accent);color:var(--accent-ink);
+  border:none;border-radius:var(--r-pill);
+  box-shadow:0 8px 26px var(--glow);
+  transition:transform .18s var(--pop-ease),box-shadow .18s;
+}
+.btn:hover{transform:translateY(-2px) scale(1.03);}
+.btn:active{transform:scale(.97);}
+.btn.ghost{
+  background:transparent;color:var(--text);
+  border:2px solid var(--border);box-shadow:none;
+}
+.btn.ghost:hover{border-color:var(--accent);color:var(--accent);}
+.btn-row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;}
+
+/* 轻提示：导出分享卡片等操作的反馈 */
+.toast{
+  position:fixed;left:50%;transform:translate(-50%,14px);
+  bottom:calc(84 * var(--u) + env(safe-area-inset-bottom,0px));
+  z-index:60;pointer-events:none;
+  padding:calc(10 * var(--u)) calc(22 * var(--u));border-radius:var(--r-pill);
+  background:var(--accent);color:var(--accent-ink);
+  font-size:calc(13 * var(--u));font-weight:800;
+  box-shadow:0 10px 30px var(--glow);
+  opacity:0;transition:opacity .28s,transform .28s var(--pop-ease);
+}
+.toast.show{opacity:1;transform:translate(-50%,0);}
 
 /* 数据诚实徽章 */
 .badge{
-  position:fixed;bottom:14px;left:14px;z-index:41;
-  font-size:11px;padding:5px 12px;font-weight:700;
-  border:1px solid var(--border);background:var(--panel);color:var(--muted);
-  border-radius:1px;
+  position:fixed;z-index:41;
+  bottom:calc(14 * var(--u) + env(safe-area-inset-bottom,0px));
+  left:calc(14 * var(--u));
+  font-size:calc(11 * var(--u));padding:calc(5 * var(--u)) calc(13 * var(--u));font-weight:700;
+  border:calc(1 * var(--u)) solid var(--border);background:var(--panel);color:var(--muted);
+  border-radius:var(--r-pill);
 }
 .badge.demo{color:var(--gold);border-color:var(--gold);}
 
 /* ============================================================ HUD */
-.progress{position:fixed;top:0;left:0;right:0;height:3px;z-index:40;
+.progress{position:fixed;top:0;left:0;right:0;height:calc(3 * var(--u));z-index:40;
   background:var(--border);}
 .progress i{
   display:block;height:100%;width:0;
   background:var(--accent);
   box-shadow:0 0 14px var(--glow);
-  transition:width .5s cubic-bezier(.7,0,.24,1);
+  transition:width .5s cubic-bezier(.45,.05,.25,1);
 }
 
 .hud{
   position:fixed;top:0;left:0;right:0;z-index:40;
   display:flex;align-items:center;justify-content:space-between;
-  padding:14px clamp(14px,4vw,26px);pointer-events:none;
+  padding:calc(14 * var(--u)) calc(24 * var(--u));pointer-events:none;
 }
 .hud-chapter{
-  font-size:11px;font-weight:900;letter-spacing:.18em;
+  font-size:calc(11 * var(--u));font-weight:900;letter-spacing:.18em;
   color:var(--muted);text-transform:uppercase;
 }
-.hud-right{display:flex;gap:8px;pointer-events:auto;}
+.hud-right{display:flex;gap:calc(8 * var(--u));pointer-events:auto;}
 .icon-btn{
-  width:34px;height:34px;border-radius:1px;cursor:pointer;
+  width:calc(34 * var(--u));height:calc(34 * var(--u));
+  border-radius:var(--r-pill);cursor:pointer;
+  font-family:inherit;
   display:inline-flex;align-items:center;justify-content:center;
-  border:1px solid var(--border);background:var(--panel);color:var(--muted);
-  font-size:15px;line-height:1;transition:all .2s;
+  border:calc(1 * var(--u)) solid var(--border);
+  background:var(--panel);color:var(--muted);
+  font-size:calc(15 * var(--u));line-height:1;transition:all .2s;
 }
 .icon-btn:hover{border-color:var(--accent);color:var(--accent);}
 .icon-btn.off{opacity:.42;}
 
 /* 侧边导轨（替代底部 pager） */
 .rail{
-  position:fixed;right:clamp(8px,2.4vw,16px);top:50%;transform:translateY(-50%);
-  z-index:40;display:flex;flex-direction:column;gap:8px;align-items:center;
+  position:fixed;right:calc(14 * var(--u));top:50%;transform:translateY(-50%);
+  z-index:40;display:flex;flex-direction:column;gap:calc(8 * var(--u));align-items:center;
 }
 .rail-btn{
-  width:8px;height:8px;border-radius:50%;border:none;padding:0;cursor:pointer;
+  width:calc(8 * var(--u));height:calc(8 * var(--u));border-radius:50%;
+  border:none;padding:0;cursor:pointer;
   background:var(--border);transition:all .3s;
 }
 .rail-btn:hover{background:var(--muted);}
-.rail-btn.on{background:var(--accent);height:24px;border-radius:1px;
+.rail-btn.on{background:var(--accent);height:calc(24 * var(--u));
+  border-radius:var(--r-pill);
   box-shadow:0 0 10px var(--glow);}
 
 /* 滑动提示 */
 .hint{
-  position:fixed;bottom:clamp(16px,4vh,30px);left:50%;transform:translateX(-50%);
-  z-index:40;display:flex;align-items:center;gap:8px;
-  font-size:12px;font-weight:700;color:var(--muted);
+  position:fixed;left:50%;transform:translateX(-50%);
+  bottom:calc(24 * var(--u) + env(safe-area-inset-bottom,0px));
+  z-index:40;display:flex;align-items:center;gap:calc(8 * var(--u));
+  font-size:calc(12 * var(--u));font-weight:700;color:var(--muted);
   transition:opacity .5s,transform .5s;pointer-events:none;
 }
 .hint.hide{opacity:0;transform:translateX(-50%) translateY(14px);}
@@ -470,8 +910,9 @@ body{
 
 /* 「点击加速」提示脉冲 */
 .advance-cue{
-  position:fixed;bottom:clamp(16px,4vh,30px);right:clamp(14px,4vw,26px);
-  z-index:40;font-size:11px;font-weight:800;letter-spacing:.1em;
+  position:fixed;right:calc(24 * var(--u));
+  bottom:calc(24 * var(--u) + env(safe-area-inset-bottom,0px));
+  z-index:40;font-size:calc(11 * var(--u));font-weight:800;letter-spacing:.1em;
   color:var(--accent);opacity:0;transition:opacity .3s;pointer-events:none;
 }
 .advance-cue.show{opacity:.9;}
@@ -487,7 +928,8 @@ body{
 html:not(.deck-ready) [data-anim]{opacity:1!important;transform:none!important;
   animation:none!important;}
 html:not(.deck-ready) [data-anim="draw"]{stroke-dashoffset:0!important;}
-html:not(.deck-ready) .donut-seg{stroke-dashoffset:var(--offset);}
+/* 没跑 JS 时环形图不必兜底：扇区的 dasharray / dashoffset 都写在 SVG 内联属性里，
+   而且 .donut-seg 的动画规则已被 html.deck-ready 挡住，不会覆盖它们。 */
 
 /* 看门狗兜底：动画结束仍不可见的元素，由 JS 打上 .anim-done 强显示 */
 .anim-done{
@@ -498,15 +940,21 @@ html:not(.deck-ready) .donut-seg{stroke-dashoffset:var(--offset);}
 /* ============================================================ 降级 */
 @media (prefers-reduced-motion:reduce){
   .track{transition:none;}
+  .scene.arched .scene-inner,
+  .scene.arched .scene-inner::after{animation:none!important;}
   .aura::before,.particle,.bob,.sway,.hint svg{animation:none;}
   .particle{display:none;}
   [data-anim]{opacity:1!important;transform:none!important;animation:none!important;}
-  .donut-seg{transition:none;stroke-dashoffset:var(--offset);}
+  /* 减少动效：环形图直接给「已完成」的形态，不走生长动画 */
+  html.deck-ready .donut-seg{transition:none;
+    stroke-dashoffset:var(--start,0);stroke-dasharray:var(--len) var(--circ);}
   [data-anim="draw"]{stroke-dashoffset:0!important;}
 }
 /* 用户手动开省电模式 */
 html.motion-off .track{transition:none;}
-html.motion-off .particle,
+html.motion-off .scene.arched .scene-inner,
+html.motion-off .scene.arched .scene-inner::after{animation:none!important;}
+html.motion-off #fx{display:none;}
 html.motion-off .aura::before,
 html.motion-off .bob,
 html.motion-off .sway{animation:none!important;display:none;}
@@ -514,38 +962,141 @@ html.motion-off [data-anim]{
   opacity:1!important;transform:none!important;animation:none!important;
 }
 html.motion-off [data-anim="draw"]{stroke-dashoffset:0!important;}
-html.motion-off .donut-seg{transition:none;stroke-dashoffset:var(--offset);}
+html.motion-off .donut-seg{transition:none;
+  stroke-dashoffset:var(--start,0);stroke-dasharray:var(--len) var(--circ);}
 
-/* 窄屏微调 */
-@media (max-width:560px){
-  .deco{opacity:.34;transform:scale(.8);right:-4px;}
-  .grid-lines{background-size:40px 40px;}
-  .rail{right:7px;gap:6px;}
-  .scene{padding-left:16px;padding-right:16px;}
-  .slabs i{height:clamp(46px,10vh,88px);}
+/* ============================================================ 手机：宽高比 2 档
+   **把机型宽高比归到有限档位**（本项目的自选做法），而不是让高度连续参与排版
+   （那正是"每个视口一套版式"的来源）。
+
+   待补引用：网易云音乐技术团队《云音乐2023年报前端大揭秘》（2024-07-01）的
+   「页面适配」一节被多篇转载摘要列为讲机型适配，**但正文始终没取到**
+   （SegmentFault 468 / 知乎 403 / 掘金需 JS 渲染），所以这条做法
+   **不归因给任何外部来源**；等拿到正文再决定是否补引用。
+   详见 README「灵感与致谢」的「待核实来源」小节。
+
+   因为 --u 已经是 contain 缩放、画布一定装得下，这两档只负责**观感微调**——
+   更高的屏给更松的留白，更矮的屏收紧一点，不承担"装得下"的责任。 */
+@media (max-width:899.98px) and (max-aspect-ratio: 375/667){
+  /* 更窄更高：iPhone X 及之后的全面屏（约 0.46） */
+  :root{--sp-block:calc(19 * var(--u));--pad-win:calc(64 * var(--u)) calc(20 * var(--u)) calc(32 * var(--u));}
 }
-/* 矮屏（横屏手机） */
-@media (max-height:600px){
-  .scene{padding-top:46px;padding-bottom:46px;}
-  .scene-inner{gap:7px;}
-  .hero-num{font-size:clamp(40px,11vh,84px);}
-  .rant{font-size:clamp(20px,5.4vh,34px);}
-  .deco{display:none;}
-  .slabs i:nth-child(3){display:none;}
+@media (max-width:899.98px) and (min-aspect-ratio: 375/667){
+  /* 更宽更矮：iPhone 8 / SE / 小屏横屏（≥0.56） */
+  :root{--sp-block:calc(13 * var(--u));--pad-win:calc(46 * var(--u)) calc(20 * var(--u)) calc(20 * var(--u));}
+}
+
+/* ============================================================ 宽屏版式（双栏）
+   参考作品在桌面上是把手机画布塞进一个竖长 iframe（掘金），这里不照做：
+   宽屏**单做一套横屏双栏版式**——左栏「把话说完」（章节 → 数字 → 解释 → 金句），
+   右栏「把图上齐」（数据卡 / 图表 / 注脚）。
+
+   触发条件有两条，缺一不可：
+   ① 宽度够（≥900px）——正常桌面；
+   ② 或者**横向**且够宽（≥640px）——手机横屏、平板横屏。
+   ② 是必要的：横屏手机宽高比 2.16，套手机竖屏画布会被 contain 缩成一条
+   180px 宽的窄柱（字只有 5px），而双栏版式在那块空间里排得下也更合理。
+
+   它有自己的设计稿 1280×720 和自己的 --u，与手机画布互不干扰。
+   切换开关只有两个：--u，以及下面这一整组设计值。 */
+@media (min-width:900px),
+      (min-width:640px) and (min-aspect-ratio: 1/1){
+  :root{
+    --u:min(calc(100vw / 1280), calc(var(--vh100) / 720), 1.5px);
+
+    /* 桌面设计稿 1280×720 的字体尺度 */
+    --fs-hero:calc(138 * var(--u));
+    --fs-hero-sm:calc(86 * var(--u));
+    --fs-hero-wide:calc(96 * var(--u));
+    --fs-hero-sm-wide:calc(70 * var(--u));
+    --fs-hero-unit:calc(18 * var(--u));
+    --fs-rant:calc(40 * var(--u));
+    --fs-rant-cover:calc(64 * var(--u));
+    --fs-year:calc(170 * var(--u));
+    --fs-kicker:calc(14 * var(--u));
+    --fs-slab:calc(24 * var(--u));
+    --fs-sub:calc(17 * var(--u));
+    --fs-line:calc(16 * var(--u));
+    --fs-foot:calc(12 * var(--u));
+    --fs-tile-k:calc(11 * var(--u));
+    --fs-tile-v:calc(23 * var(--u));
+    --fs-tile-num:calc(29 * var(--u));
+    --fs-tile-d:calc(11 * var(--u));
+
+    /* 桌面设计稿的间距与容器尺度 */
+    --w-inner:calc(760 * var(--u));
+    --w-win:calc(1180 * var(--u));
+    --pad-win:calc(66 * var(--u)) calc(58 * var(--u)) calc(44 * var(--u));
+    --radius-win:calc(30 * var(--u)) calc(30 * var(--u)) / 13% 13% 0 0;
+    --bw-win:calc(4 * var(--u));
+    --sp-block:calc(26 * var(--u));
+    --pad-chip:calc(7 * var(--u)) calc(18 * var(--u));
+    --pad-card:calc(14 * var(--u)) calc(16 * var(--u));
+    --pad-panel:calc(14 * var(--u));
+    --pad-box:calc(18 * var(--u));
+    --w-chart:calc(430 * var(--u));
+    --h-win:calc(600 * var(--u));
+  }
+  .scene{padding:calc(18 * var(--u));}
+  .scene.arched{padding:calc(14 * var(--u));}
+  .scene.arched .scene-inner::after{inset:calc(-9 * var(--u));}
+
+  /* 有分栏的屏：两列。分栏点由 scenes.py 的 SPLIT 标记给出，
+     窄屏靠 .col{display:contents} 让它"透明"，桌面才真正变成两栏。
+     所以同一份 DOM 在两套版式下都是合理的，不需要两套模板。 */
+  .scene-inner.cols{
+    display:grid;
+    grid-template-columns:minmax(0,1.02fr) minmax(0,0.98fr);
+    column-gap:calc(56 * var(--u));
+    align-items:center;
+  }
+  /* 图为主角的屏（.scene.wide-data）：数据栏是"宽而扁"的图，按 viewBox
+     等比缩放，**栏宽直接决定图内字号的最终像素大小**——半栏里被压到 0.6，
+     刻度就只剩 6px。这些屏的文案栏本来就有富余，把宽度挪给图。
+     该 class 由 scenes.py 的 extra_class 给出，只加在图表屏上；
+     其余屏（环形 / 雷达 / 热力图）的图本来就被 --w-chart 卡住宽度，
+     加宽只会留下更多空白。 */
+  .scene.wide-data .scene-inner.cols{
+    grid-template-columns:minmax(0,.86fr) minmax(0,1.14fr);
+  }
+  .scene-inner.cols > .col{
+    display:flex;flex-direction:column;justify-content:center;
+    align-items:stretch;text-align:left;
+    gap:calc(20 * var(--u));
+    min-width:0;
+  }
+  /* 左栏：胶囊 / 大数字 / 副标题都要靠左，而不是居中或被拉满 */
+  .col-lead .kicker{align-self:flex-start;}
+  .col-lead .hero{justify-content:flex-start;}
+  .col-lead .sub{margin-top:calc(-2 * var(--u));}
+  .col-lead .rant{max-width:22ch;}
+  /* 右栏：数据块铺满整列 */
+  .col-data > *{width:100%;}
+  .col-data .chart-narrow{align-self:flex-start;}
+  .donut-wrap{justify-content:flex-start;}
+  .donut-svg{max-width:calc(300 * var(--u));flex:0 1 calc(300 * var(--u));}
+  .legend{flex:1 1 calc(170 * var(--u));min-width:calc(150 * var(--u));
+    gap:calc(10 * var(--u));}
+  .legend-row{font-size:calc(13 * var(--u));gap:calc(9 * var(--u));}
+  .legend-dot{width:calc(11 * var(--u));height:calc(11 * var(--u));}
+  /* 插画退到下方两角，别压住两栏文字 */
+  .art-right,.art-left{bottom:calc(46 * var(--u));}
+  .art-hero{bottom:calc(10 * var(--u));}
+  .rail{right:calc(14 * var(--u));}
 }
 
 /* ============================================================ 打印 */
 @media print{
   .hud,.rail,.hint,.progress,.badge,.particle,.aura,.grain,.vignette,
-  .advance-cue{display:none!important;}
-  body{overflow:visible;background:#fff;color:#111;}
+  .advance-cue,.backdrop{display:none!important;}
+  body{overflow:visible;background:#fff;color:#241A12;}
   .stage,.track{position:static;inset:auto;transform:none!important;transition:none;}
   .scene{position:static;height:auto;min-height:auto;
     page-break-after:always;padding:30px 20px;background:#fff;}
-  .slabs i{opacity:.1;background:#B0180E;}
   [data-anim],.donut-seg{opacity:1!important;transform:none!important;
     stroke-dashoffset:0!important;animation:none!important;}
-  .hero-num{color:#B0180E!important;text-shadow:none!important;}
+  .hero-num{color:#DA291C!important;text-shadow:none!important;}
+  .kicker{color:#241A12;}
   .line,.tile-d{color:#555;}
-  .tile{border:1px solid #ccc;}
+  .tile{border:1px solid #ccc;border-top-color:#DA291C;}
 }

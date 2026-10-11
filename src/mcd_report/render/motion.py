@@ -15,6 +15,7 @@
 import json
 import os
 
+from .. import config as C
 from .theme import DEFAULT_THEME, css_vars, theme_map_for_js
 
 _ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
@@ -25,6 +26,9 @@ CSS_ANCHOR = "__ROOT_VARS__"
 #: JS 中的注入锚点
 JS_THEMES = "__THEMES__"
 JS_DEFAULT_THEME = "__DEFAULT_THEME__"
+#: 项目名也注入 JS：分享卡片是 canvas 画的，那里也要印同一个名字
+JS_APP_NAME = "__APP_NAME__"
+JS_APP_SUBTITLE = "__APP_SUBTITLE__"
 
 
 def _read(name):
@@ -45,7 +49,9 @@ def motion_js():
             .replace(JS_THEMES, json.dumps(theme_map_for_js(),
                                            ensure_ascii=False,
                                            separators=(",", ":")))
-            .replace(JS_DEFAULT_THEME, DEFAULT_THEME))
+            .replace(JS_DEFAULT_THEME, DEFAULT_THEME)
+            .replace(JS_APP_NAME, C.APP_NAME)
+            .replace(JS_APP_SUBTITLE, C.APP_SUBTITLE))
 
 
 def asset_paths():

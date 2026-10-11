@@ -24,9 +24,9 @@ _TPL = """<!DOCTYPE html>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
 <meta name="color-scheme" content="dark light"/>
-<meta name="description" content="麦门年度账本 · McWrapped —— 基于麦当劳 MCP 历史订单的个人年度报告"/>
+<meta name="description" content="%(app_name)s —— 基于麦当劳 MCP 历史订单的个人年度报告，单文件、零外链、可离线打开"/>
 <meta name="generator" content="mcd-annual-review · %(engine)s v%(schema)s"/>
-<title>麦门年度账本 · McWrapped</title>
+<title>%(app_title)s</title>
 <style>%(css)s</style>
 <script>document.documentElement.className+=" deck-ready";</script>
 </head>
@@ -36,6 +36,11 @@ _TPL = """<!DOCTYPE html>
 <div class="hud">
   <div class="hud-chapter" id="chapterLabel">封面</div>
   <div class="hud-right">
+    <button class="icon-btn" id="btnSound" type="button"
+            title="配乐与节拍音效（Web Audio 实时合成，无音频文件）"
+            aria-label="开关配乐">♪</button>
+    <button class="icon-btn" id="btnPoster" type="button"
+            title="生成分享卡片（PNG）" aria-label="生成分享卡片">⬇</button>
     <button class="icon-btn" id="btnReplay" type="button"
             title="重播本屏（R）" aria-label="重播本屏">⟳</button>
     <button class="icon-btn" id="btnMotion" type="button"
@@ -49,6 +54,7 @@ _TPL = """<!DOCTYPE html>
   <div class="track" id="track">
 %(scenes)s
   </div>
+  <canvas id="fx" aria-hidden="true"></canvas>
 </div>
 
 <div class="rail" id="rail" role="tablist" aria-label="章节导航"></div>
@@ -64,10 +70,48 @@ _TPL = """<!DOCTYPE html>
 
 <div class="badge%(badge_cls)s">数据来源：%(badge_txt)s</div>
 
+<script type="application/json" id="mcwData">%(data)s</script>
 <script>%(js)s</script>
 </body>
 </html>
 """
+
+
+def poster_data(model):
+    """导出分享卡片所需的最小数据集。
+
+    内联成一个 JSON 脚本块（几百字节），不额外请求、不外链。
+    只放「年度名片」上真的要印的那几项，不放整个 model。
+    """
+    if not model:
+        return {}
+    ov = model.get("overview") or {}
+    per = model.get("period") or {}
+    persona = model.get("persona") or {}
+    top = (model.get("top_items") or [{}])[0]
+    return {
+        "year": per.get("year", ""),
+        "span": "%s ~ %s" % (per.get("first_date", ""), per.get("last_date", "")),
+        "orders": ov.get("total_orders", 0),
+        "spend": round(ov.get("total_spend", 0), 2),
+        "calories": ov.get("total_calories", 0),
+        # 注意字段名：客单价是 avg_spend，主场门店在 overview.top_store
+        # （不是 avg_order / peaks.store——peaks 里只有 busiest_day 等三项）
+        "avg": round(ov.get("avg_spend", 0), 2),
+        "days": ov.get("freq_days", 0),
+        "persona": persona.get("main", ""),
+        "item": top.get("name", ""),
+        "itemCount": top.get("count", 0),
+        "store": ov.get("top_store", ""),
+        "demo": model.get("source") == "demo",
+    }
+
+
+def _json_for_script(obj):
+    """安全内联 JSON：避免字面量里的 ``</script>`` 提前闭合脚本块。"""
+    import json
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).replace(
+        "</", "<\\/")
 
 
 def build_html(model, theme=DEFAULT_THEME, enabled=None, engine=ENGINE):
@@ -84,12 +128,15 @@ def build_html(model, theme=DEFAULT_THEME, enabled=None, engine=ENGINE):
         badge_cls, badge_txt = "", str(src)
 
     return _TPL % {
+        "app_name": C.APP_NAME,
+        "app_title": C.APP_TITLE,
         "theme": theme,
         "css": motion.motion_css(theme),
         "js": motion.motion_js(),
         "scenes": "\n".join(scenes),
         "badge_cls": badge_cls,
         "badge_txt": badge_txt,
+        "data": _json_for_script(poster_data(model)),
         "engine": engine,
         "schema": SCHEMA_VERSION,
     }
