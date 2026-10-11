@@ -63,6 +63,18 @@ class TestParsing(unittest.TestCase):
         # 2026-10-07 是周三
         self.assertEqual(M.week_start(datetime(2026, 10, 7)).strftime("%Y-%m-%d"), "2026-10-05")
 
+    def test_week_start_drops_the_time_of_day(self):
+        """分桶键必须归零到 00:00，否则同一个周一的不同时刻是两个"周"。
+
+        实测后果：57 天的样例数据被切成 38 个桶、每桶只剩一两单，热量被摊薄
+        成两三百，折线图上的周预算虚线于是看上去高得离谱（5.76 倍于最高值），
+        横轴标签还会重复（「8/17」出现 4 次）。
+        """
+        a = M.week_start(datetime(2026, 10, 5, 12, 30))
+        b = M.week_start(datetime(2026, 10, 5, 18, 0))
+        self.assertEqual(a, b)
+        self.assertEqual((a.hour, a.minute, a.second), (0, 0, 0))
+
 
 class TestNumbers(unittest.TestCase):
     """核心：数值必须能被独立复算。"""
@@ -109,6 +121,16 @@ class TestNumbers(unittest.TestCase):
                          self.model["overview"]["total_calories"])
         self.assertAlmostEqual(sum(self.model["weekly"]["spend_series"]),
                                self.model["overview"]["total_spend"], places=2)
+
+    def test_weekly_buckets_are_whole_weeks(self):
+        """一周一个桶：桶数不能多于实际周数，标签也不能重复。
+
+        样本里三单落在 10-05 / 10-06（同一周）与 10-12（下一周），
+        所以必须正好两个桶。分桶键不归零时会变成三个，且标签出现两个「10/5」。
+        """
+        labels = [p["label"] for p in self.model["weekly"]["points"]]
+        self.assertEqual(labels, ["10/5", "10/12"])
+        self.assertEqual(len(labels), len(set(labels)), "周标签重复，分桶键没归零")
 
     def test_top_items_ordering(self):
         names = [t["name"] for t in self.model["top_items"]]
