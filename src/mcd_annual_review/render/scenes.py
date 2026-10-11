@@ -517,8 +517,27 @@ def scene_persona(m):
     return _scene("persona", 10, "消费人格", inner, particles=22)
 
 
+def _coupon_line(cp):
+    """尾声的券包一行：有券名就**列名字**，只有张数才退回计数。
+
+    只报「还有 6 张券」读者其实无感——列出来才知道有没有想吃的。
+    名字一律走**纯文本**（不包 <a>）：报告是单文件、零外链的，
+    而且点心仪的券要去麦当劳 App，这个页面不该假装能点。
+    """
+    names = [n for n in (cp.get("claimable_names") or []) if n]
+    if names:
+        more = cp.get("claimable", len(names)) - len(names)
+        tail = '，另有 <b>%d</b> 张未列' % more if more > 0 else ""
+        return ('<br/>还有 <b>%d</b> 张券在麦麦省等你领：%s%s'
+                % (cp.get("claimable", len(names)),
+                   "、".join(names), tail))
+    if cp.get("claimable"):
+        return '<br/>还有 <b>%d</b> 张券在麦麦省等你领' % cp["claimable"]
+    return ""
+
+
 def scene_outro(m):
-    """尾声：总结数字 + 权益现状（积分/可领券）+ 重新开始。"""
+    """尾声：总结数字 + 权益现状（积分/券名）+ 重新开始。"""
     ov, per = m["overview"], m["period"]
     acct = m.get("account")
     cp = m.get("coupons") or {}
@@ -529,8 +548,7 @@ def scene_outro(m):
                   % (acct.get("currency") or "积分",
                      _num(acct.get("available", 0)),
                      _num(acct.get("accumulative", 0))))
-    if cp.get("claimable"):
-        extra += '<br/>还有 <b>%d</b> 张券在麦麦省等你领' % cp["claimable"]
+    extra += _coupon_line(cp)
 
     inner = (
         _kicker("尾声 · %s" % per["year"], 0)

@@ -201,11 +201,20 @@ class TestNarrative(unittest.TestCase):
     def test_single_design_unit_typography(self):
         """版式只有**一个长度单位** --u（375×812 设计稿），纵向也用宽度缩放。
 
-        这是从参考作品学到的核心：网易云年度听歌报告的动效代码里连
-        `translateY` 都写 `vw`，掘金用 `html{font-size}=宽/7.5` —— 两家都
-        **不让高度连续参与排版**。之前的写法让字号同时受 vw 与 vh 约束，
-        等于「每个视口生成一套新版式」，于是永远调不完也永远不像设计稿
-        （实测 1280×720 下 time_of_day 溢出 231px）。"""
+        这是本项目的取舍：版式只由**一个**尺度决定，纵向位移/间距/字号全写成
+        --u 的倍数（都跟随宽度），不让高度连续参与排版。之前的写法让字号同时受
+        vw 与 vh 约束，等于「每个视口生成一套新版式」，于是永远调不完也永远
+        不像设计稿（实测 1280×720 下 time_of_day 溢出 231px）。
+
+        （曾在此把它写成「参考某年度报告的动效源码」，但那句话没有可核实的
+        出处，已按事实改成本项目的取舍。机型宽高比 2 档同理——它是本项目的
+        自选做法，见 README「灵感与致谢」的「待核实来源」小节。）
+
+        这里守住三件事：
+        ① --u 按 min(宽比, 高比) 取小 —— 画布一定装得下，装不下时留边不裁内容；
+        ② 字号全部是 --u 的倍数，不再依赖 vh；
+        ③ 字号上不留 clamp 上下限 —— 下限一旦在极小视口顶住，比例就失真并溢出。
+        """
         h = self.html
         self.assertIn("--u:min(calc(100vw / 375), calc(var(--vh100) / 812)", h)
         self.assertIn("--vh100", h)          # 移动端用 dvh 兜地址栏
@@ -341,6 +350,21 @@ class TestNarrative(unittest.TestCase):
         self.assertTrue(data["store"], "主场门店为空")
         self.assertTrue(data["persona"], "人格名为空")
 
+    def test_outro_lists_coupon_names_without_links(self):
+        """尾声把券名逐条列出来（而不是只报「还有 N 张」），且**不带链接**。
+
+        「还有 6 张券」读者其实无感，列出来才知道有没有想吃的。
+        但券名一律走纯文本：报告是单文件、零外链的，点券要去麦当劳 App，
+        这个页面不该假装能点（也就不能出现 <a>）。
+        """
+        outro = _scene_html(self.html, "outro")
+        names = self.model["coupons"]["claimable_names"]
+        self.assertTrue(names, "演示数据没有券名，这屏就没东西可列")
+        for n in names:
+            self.assertIn(n, outro, "尾声没列出券名：%s" % n)
+        self.assertIn("张券在麦麦省等你领：", outro)
+        self.assertNotIn("<a ", outro, "券名被做成了可点的链接")
+
     def test_story_scene_present(self):
         """P1：叙事钩子屏（第一单 / 最晚一单 / 连续打卡）必须进叙事。"""
         self.assertIn('data-scene="story"', self.html)
@@ -377,15 +401,29 @@ class TestNarrative(unittest.TestCase):
         self.assertGreaterEqual(self.html.count('data-particles="'), 8)
 
     def test_art_layer_matches_available_assets(self):
-        """插画层：有多少素材就出多少张，缺图不报错。
+        """插画层：**一屏一插画**——报告里出现几屏，就出几张呼应主题的图。
 
-        素材是增量补齐的（见 scripts/prepare_assets.py），
-        所以这里断言的是「DOM 与素材一致」而不是写死数量。
+        素材是增量补齐的（见 scripts/prepare_assets.py），所以这里断言的是
+        「DOM 与场景表一致」而不是写死数量；某张素材缺失时那一屏自动不画，
+        不会报错，也不会让别的屏跟着丢图。
+
+        注意不能拿 ``media.available()`` 当基准：素材库里可能有**只服务某一屏
+        形态**的图（如空态屏的 ``empty``），它不该出现在有订单的报告里。
         """
         arts = re.findall(r'class="art (art-[a-z]+)" data-art="([a-z_]+)"', self.html)
-        self.assertEqual(len(arts), len(media.available()))
+        keys = re.findall(r'data-scene="([a-z_]+)"', self.html)
+        expected = [media.SCENE_ART[k] for k in keys
+                    if media.SCENE_ART.get(k) and media.art_uri(media.SCENE_ART[k])]
+        self.assertEqual([n for _slot, n in arts], expected)
         for _slot, name in arts:
             self.assertIn(name, media.available())
+        # 插画必须是内联 data URI，不能是外链
+        for uri in re.findall(r'background-image:url\((data:image/webp;base64,[^)]+)\)',
+                              self.html):
+            self.assertTrue(uri.startswith("data:image/webp;base64,"))
+        # 老的自绘 SVG 简笔画必须已经清干净
+        self.assertNotIn('class="deco"', self.html)
+        self.assertNotIn("data-decor=", self.html)
 
     def test_engine_features_wired(self):
         for hook in ("prefers-reduced-motion", "matchMedia", "getTotalLength",
@@ -464,6 +502,15 @@ class TestNarrative(unittest.TestCase):
         self.assertIn("<html", h)
         self.assertIn("还没开始书写", h)
         self.assertNotIn(">None<", h)
+
+    def test_empty_state_has_its_own_illustration(self):
+        """空态屏也要有插画——它是**唯一**原本没有配图的一屏。
+
+        空账本 + 笔呼应「故事还没开始书写」。素材在就在，缺了也只是不画，
+        所以这条断言兼作「新素材真的接上了」的挂钩。
+        """
+        self.assertIn('data-art="empty"', page.build_html(None))
+        self.assertNotIn('data-art="empty"', self.html)   # 有订单的报告里不该出现
 
     def test_real_source_no_demo_badge(self):
         m = dict(self.model)

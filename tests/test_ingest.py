@@ -300,6 +300,28 @@ class TestRewards(unittest.TestCase):
                "- 优惠券标题：板烧鸡腿堡套餐 \n")
         self.assertEqual(ingest.parse_coupon_count(txt), 2)
 
+    def test_coupon_titles_parsed(self):
+        """券名要能取出来——尾声页靠它把券逐条列出来，而不是只说「还有 N 张」。"""
+        txt = ("### 麦麦省优惠券列表：\n"
+               "- 优惠券标题：巧克力味厚松饼猪柳蛋套餐 \n"
+               "- 优惠券标题：板烧鸡腿堡套餐 \n")
+        self.assertEqual(ingest.parse_coupon_titles(txt),
+                         ["巧克力味厚松饼猪柳蛋套餐", "板烧鸡腿堡套餐"])
+        self.assertEqual(ingest.parse_coupon_titles("暂无可用优惠券"), [])
+        self.assertEqual(ingest.parse_coupon_titles(""), [])
+        # 数量与名字同源：报了几张就该列出几个，不会「说 3 张、列 2 个」
+        self.assertEqual(ingest.parse_coupon_count(txt),
+                         len(ingest.parse_coupon_titles(txt)))
+
+    def test_coupon_view_lists_names(self):
+        """metrics 的券包视图：给了券名就按名字计数。"""
+        m = M.build_model({
+            "orders": MCP_ORDERS, "nutrition": NUTRITION,
+            "coupons": {"owned": [], "claimable": ["A 券", "B 券", "C 券"]},
+        })
+        self.assertEqual(m["coupons"]["claimable"], 3)
+        self.assertEqual(m["coupons"]["claimable_names"], ["A 券", "B 券", "C 券"])
+
     def test_pick_campaign_moment(self):
         camps = [{"date": "2026年03月12日", "title": "超值午餐", "desc": ""}]
         hit = ingest.pick_campaign_moment(camps, "2026-03-12")

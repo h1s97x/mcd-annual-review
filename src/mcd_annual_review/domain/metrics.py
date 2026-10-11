@@ -468,15 +468,54 @@ def _account_view(account):
     }
 
 
+def _coupon_names(value):
+    """券名列表：元素可以是字符串，也可以是带 title/name 的 dict。"""
+    out = []
+    for x in value or []:
+        if isinstance(x, str):
+            s = x.strip()
+        elif isinstance(x, dict):
+            s = str(x.get("title") or x.get("name") or "").strip()
+        else:
+            s = ""
+        if s:
+            out.append(s)
+    return out
+
+
+def _int0(value):
+    """宽松转 int，失败记 0（不能用 ``_as_int``——它会把 0 顶成 1）。"""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
 def _coupons_view(coupons):
-    """券包视图：只做计数，不臆造面额。"""
+    """券包视图：计数 + 券名（有名字就列出来），不臆造面额。
+
+    ``coupons`` 有两种历史形态，都要认：
+    * ``{"owned": 0, "claimable": 6}`` —— 旧结构，只存张数；
+    * ``{"owned": [...], "claimable": ["板烧鸡腿堡套餐", ...]}`` —— 存券名。
+    数量与名字同源：给了名单就以名单长度为准，避免「说 6 张、列 3 个」。
+    """
     if isinstance(coupons, dict):
-        owned = int(coupons.get("owned") or 0)
-        claimable = int(coupons.get("claimable") or 0)
+        owned_v = coupons.get("owned")
+        claim_v = coupons.get("claimable")
     else:
-        owned = len(coupons or [])
-        claimable = 0
-    return {"owned": owned, "claimable": claimable}
+        owned_v, claim_v = (coupons or []), None
+
+    owned_names = _coupon_names(owned_v)
+    claim_names = _coupon_names(claim_v)
+    owned = (len(owned_v) if isinstance(owned_v, (list, tuple))
+             else _int0(owned_v)) or len(owned_names)
+    claimable = (len(claim_v) if isinstance(claim_v, (list, tuple))
+                 else _int0(claim_v)) or len(claim_names)
+    return {
+        "owned": owned, "claimable": claimable,
+        "owned_names": owned_names[:C.CAMPAIGN_LIMIT],
+        "claimable_names": claim_names[:C.CAMPAIGN_LIMIT],
+    }
 
 
 def compute_metrics(orders, campaigns=None, now=None, account=None,

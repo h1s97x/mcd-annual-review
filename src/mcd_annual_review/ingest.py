@@ -275,30 +275,39 @@ def normalize_account(data):
     return {k: data.get(k) for k in keys if data.get(k) is not None}
 
 
-#: 券标题的几种可能写法，按宽松匹配计数。
-_COUPON_TITLE_RES = (
-    re.compile(r"优惠券标题[：:]"),
-    re.compile(r"券名称[：:]"),
-    re.compile(r"\*\*(.+?券)\*\*"),
-)
+#: 带标签的券名：「- 优惠券标题：巧克力味厚松饼猪柳蛋套餐」
+_COUPON_TITLE_LABEL = re.compile(r"(?:优惠券标题|券名称)[：:]\s*(.+)")
+#: 加粗的券名：「- **板烧鸡腿堡套餐**」
+_COUPON_TITLE_BOLD = re.compile(r"\*\*(.+?券)\*\*")
+#: 兜底：markdown 列表项
+_COUPON_BULLET = re.compile(r"^\s*[-•*]\s+(\S.*?)\s*$", re.M)
+
+
+def parse_coupon_titles(text):
+    """解析券名列表。空态文案「暂无可用优惠券」明确记空。
+
+    实测 ``available-coupons`` 用「- 优惠券标题：xxx」；``query-my-coupons``
+    有券时的格式官方未明示（当前账号无券，无法取样），因此这里**尽力而为**：
+    命中已知写法就取名，否则退化为列表项，再不行就是空——不臆造。
+    """
+    if not text or not isinstance(text, str):
+        return []
+    if "暂无" in text:
+        return []
+    for pat in (_COUPON_TITLE_LABEL, _COUPON_TITLE_BOLD):
+        names = [m.strip() for m in pat.findall(text) if m.strip()]
+        if names:
+            return names
+    return [m.strip() for m in _COUPON_BULLET.findall(text) if m.strip()]
 
 
 def parse_coupon_count(text):
     """统计券数量。空态文案「暂无可用优惠券」明确记 0。
 
-    实测 ``available-coupons`` 用「- 优惠券标题：xxx」；``query-my-coupons``
-    有券时的格式官方未明示（当前账号无券，无法取样），因此这里**尽力而为**：
-    命中已知写法就精确计数，否则退化为列表项计数，再不行就是 0——不臆造。
+    与 :func:`parse_coupon_titles` 同源（数量 = 名字个数），
+    保证「报了几张」和「列出了几个名字」永远对得上。
     """
-    if not text or not isinstance(text, str):
-        return 0
-    if "暂无" in text:
-        return 0
-    for r in _COUPON_TITLE_RES:
-        n = len(r.findall(text))
-        if n:
-            return n
-    return len(re.findall(r"^\s*[-•*]\s+\S", text, re.M))
+    return len(parse_coupon_titles(text))
 
 
 #: 「2026年10月7日」/「2026年10月11日 今日」这类中文日期

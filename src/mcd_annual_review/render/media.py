@@ -30,6 +30,7 @@ SCENE_ART = {
     "highlights": "trophy",  # 奖杯
     "persona": "mirror",     # 照镜子 / 徽章
     "outro": "wave",         # 挥手告别
+    "empty": "empty",        # 空账本 + 笔（空态屏：故事还没开始写）
 }
 
 #: 整屏宣言类的屏用大号居中插画；其余屏让插画骑在拱窗侧边。

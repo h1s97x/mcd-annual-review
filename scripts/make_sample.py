@@ -3,6 +3,9 @@
 """
 生成贴近真实的样例订单 sample_orders.json（用真实餐品名 + 真实营养表算热量）。
 仅用于开发期演示报告可视化；真实使用时由 fetch_orders.py 拉取用户真实订单覆盖。
+
+跨度是**整年 365 天**：报告本身是「年度账本」，如果演示数据只有两三个月，
+折线图铺不满一年、「那年」的说法也对不上，演示效果会误导人。
 """
 import json
 import os
@@ -18,6 +21,13 @@ if _SRC not in sys.path:
 from mcd_annual_review import ingest  # noqa: E402
 
 random.seed(20261010)
+
+#: 演示数据的**锚点**（最后一天）。固定它 = 同一份脚本永远产出同一份样例（可测）。
+ANCHOR = datetime(2026, 10, 10, 0, 0)
+#: 演示跨度：**整年 365 天**（覆盖最近 12 个月）。
+SPAN_DAYS = 365
+#: 演示订单数。按「高频用户（每周约 2 单）× 52 周」估，周序列才铺得满一年。
+SAMPLE_ORDERS = 104
 
 # 常见单品（名称必须与 list-nutrition-foods 中的 productName 完全一致，热量才能对上）
 PRICE = {
@@ -59,6 +69,18 @@ HOURS = [8, 8, 12, 12, 12, 13, 13, 18, 18, 19, 19, 20, 15, 21, 22, 23, 9, 12, 19
 STORES = ["中央广场店", "滨江路店", "高铁站店", "科技园店"]
 CHANNELS = ["到店", "麦乐送", "麦乐送", "到店"]
 
+#: 演示券包。参考数据（真实 MCP 的 available-coupons）只保留了**张数**，
+#: 没保留券名；演示数据补上名字，好让尾声页能把券名逐条列出来。
+#: 名字取自真实在售套餐/活动名，不是编造的品类。
+DEMO_COUPONS = [
+    "巧克力味厚松饼猪柳蛋套餐",
+    "板烧鸡腿堡套餐",
+    "双层吉士汉堡套餐",
+    "9.9 元早餐两件套",
+    "鸡薯双全盒",
+    "麦旋风第二份半价",
+]
+
 
 def make_order(i):
     r = random.random()
@@ -68,10 +90,10 @@ def make_order(i):
         template = random.choice(SINGLES)
     items = [{"name": n, "price": PRICE[n], "qty": q} for n, q in template]
     total = round(sum(it["price"] * it["qty"] for it in items), 2)
-    day_offset = random.randint(0, 55)
+    day_offset = random.randint(0, SPAN_DAYS - 1)
     hour = random.choice(HOURS)
     minute = random.choice([0, 15, 30, 45])
-    dt = datetime(2026, 10, 10, 0, 0) - timedelta(days=day_offset) + timedelta(hours=hour, minutes=minute)
+    dt = ANCHOR - timedelta(days=day_offset) + timedelta(hours=hour, minutes=minute)
     return {
         "order_id": "MCD%06d" % (100000 + i),
         "datetime": dt.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -154,9 +176,25 @@ def plant_on_campaign_days(orders, campaigns, n=2):
     return orders
 
 
+def _coupons(real):
+    """券包：真实数据里已经带券名就沿用，否则退回演示券名。
+
+    参考文件里的券包只存了张数（``{"owned": 0, "claimable": 6}``），
+    给不出名字；演示数据补一份具名券，尾声页才有东西可列。
+    """
+    ref = real.get("coupons") if isinstance(real.get("coupons"), dict) else {}
+    owned = ref.get("owned")
+    claimable = ref.get("claimable")
+    if not isinstance(claimable, list) or not claimable:
+        claimable = list(DEMO_COUPONS)
+    if not isinstance(owned, list):
+        owned = []
+    return {"owned": owned, "claimable": claimable}
+
+
 def main():
     real = load_reference()
-    orders = [make_order(i) for i in range(1, 41)]
+    orders = [make_order(i) for i in range(1, SAMPLE_ORDERS + 1)]
     orders.sort(key=lambda o: o["datetime"])
     campaigns = real.get("campaigns", [])
     orders = plant_on_campaign_days(orders, campaigns)
@@ -167,7 +205,7 @@ def main():
         "orders": orders,
         "nutrition": real.get("nutrition", []),
         "campaigns": campaigns,
-        "coupons": real.get("coupons", []),
+        "coupons": _coupons(real),
         "moments": build_moments(orders, campaigns),
     }
     with open("sample_orders.json", "w", encoding="utf-8") as f:

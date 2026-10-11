@@ -342,7 +342,10 @@ def transform(with_menu_prices=False):
 
     nutrition = _parse_nutrition(nut_text) if isinstance(nut_text, str) else []
     campaigns = _parse_campaigns(camp_text) if isinstance(camp_text, str) else []
-    coupons = [] if ("暂无" in coup_text) else []
+    # 券：存**券名**而不是张数——尾声页要把券名列出来（只有名字才列得出来）。
+    mine_coupons = ingest.parse_coupon_titles(coup_text) if isinstance(coup_text, str) else []
+    claim_coupons = (ingest.parse_coupon_titles(avail_text)
+                     if isinstance(avail_text, str) else [])
 
     acct_json = _find_original_json(acct_text) if isinstance(acct_text, str) else {}
     account = ingest.normalize_account(
@@ -356,10 +359,7 @@ def transform(with_menu_prices=False):
         "orders": orders,
         "nutrition": nutrition,
         "campaigns": campaigns,
-        "coupons": {
-            "owned": len(coupons),
-            "claimable": ingest.parse_coupon_count(avail_text),
-        },
+        "coupons": {"owned": mine_coupons, "claimable": claim_coupons},
         "account": account,
         "moments": moments,
         "price_stats": price_stats,
@@ -369,7 +369,7 @@ def transform(with_menu_prices=False):
     print("saved orders.json | orders=%d nutrition=%d campaigns=%d coupons=%d(持有) "
           "%d(可领)"
           % (len(orders), len(nutrition), len(campaigns),
-             len(coupons), out["coupons"]["claimable"]))
+             len(mine_coupons), len(claim_coupons)))
     if orders:
         print("     价格来源：%s" % (ingest.price_summary(price_stats) or "—"))
     else:
