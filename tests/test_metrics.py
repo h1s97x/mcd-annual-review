@@ -15,8 +15,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
-from mcd_report.domain import metrics as M  # noqa: E402
-from mcd_report import config as C  # noqa: E402
+from mcd_annual_review.domain import metrics as M  # noqa: E402
+from mcd_annual_review import config as C  # noqa: E402
 
 
 def make_order(oid, dt, items, total=None):

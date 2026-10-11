@@ -2,9 +2,9 @@
 # -*- coding: utf-8 -*-
 """麦门年度账本 / McWrapped —— 个人年度报告生成器（**入口脚本**）。
 
-本脚本是薄外壳，真正的实现分层在 ``src/mcd_report/``：
+本脚本是薄外壳，真正的实现分层在 ``src/mcd_annual_review/``：
 
-    src/mcd_report/
+    src/mcd_annual_review/
     ├── config.py            # 阈值 / 预算 / 分类规则 / 板块开关（调参只动这里）
     ├── ingest.py            # MCP 原生字段 → 归一化结构 + 单品价分摊（纯函数）
     ├── domain/metrics.py    # 聚合与指标：纯函数，无 IO、无全局状态
@@ -40,7 +40,7 @@ _SRC = os.path.join(_ROOT, "src")
 if _SRC not in sys.path:
     sys.path.insert(0, _SRC)
 
-from mcd_report.cli import main  # noqa: E402
+from mcd_annual_review.cli import main  # noqa: E402
 
 
 if __name__ == "__main__":

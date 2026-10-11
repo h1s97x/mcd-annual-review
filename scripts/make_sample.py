@@ -15,7 +15,7 @@ _SRC = os.path.join(os.path.dirname(_HERE), "src")
 if _SRC not in sys.path:
     sys.path.insert(0, _SRC)
 
-from mcd_report import ingest  # noqa: E402
+from mcd_annual_review import ingest  # noqa: E402
 
 random.seed(20261010)
 

@@ -123,7 +123,7 @@ mcd-annual-review/
 ├── MCP_INTEGRATION.md          # 麦当劳 MCP 接入 + 真实联调发现 + 调用链
 ├── workbuddy.md                # WorkBuddy 开发上下文（专项奖励核验）
 ├── SUBMISSION.md               # Issue 提交指引
-├── src/mcd_report/             # ★ 分层实现
+├── src/mcd_annual_review/             # ★ 分层实现
 │   ├── config.py               #   阈值 / 预算 / 分类规则 / 板块开关
 │   ├── domain/metrics.py       #   聚合与指标：纯函数，无 IO、无全局状态
 │   ├── render/

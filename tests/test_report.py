@@ -25,9 +25,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
-from mcd_report import cli, config                            # noqa: E402
-from mcd_report.domain import metrics                         # noqa: E402
-from mcd_report.render import charts, media, page, scenes             # noqa: E402
+from mcd_annual_review import cli, config                            # noqa: E402
+from mcd_annual_review.domain import metrics                         # noqa: E402
+from mcd_annual_review.render import charts, media, page, scenes             # noqa: E402
 
 SAMPLE = os.path.join(ROOT, "sample_orders.json")
 

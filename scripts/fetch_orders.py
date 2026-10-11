@@ -9,7 +9,7 @@
 Token 从环境变量 MCD_MCP_TOKEN 读取（不硬编码，避免泄露）。
 麦当劳 MCP 返回的是「说明文字 + 内嵌 JSON/表格」，本脚本负责把真实结构解析出来。
 
-归一化（MCP 字段 → 报告字段）由 ``src/mcd_report/ingest.py`` 完成，本脚本只管 IO。
+归一化（MCP 字段 → 报告字段）由 ``src/mcd_annual_review/ingest.py`` 完成，本脚本只管 IO。
 
 用法:
   python fetch_orders.py probe                  # 探测四个工具的真实返回结构，落盘 raw_dump.json
@@ -37,7 +37,7 @@ _SRC = os.path.join(os.path.dirname(_HERE), "src")
 if _SRC not in sys.path:
     sys.path.insert(0, _SRC)
 
-from mcd_report import ingest  # noqa: E402
+from mcd_annual_review import ingest  # noqa: E402
 
 MCP_URL = "https://mcp.mcd.cn"
 TOOLS = ["order-list", "query-my-coupons", "campaign-calendar", "list-nutrition-foods",

@@ -2,7 +2,7 @@
 """分层与内部契约的独立包。
 
 单独成包的原因：``render`` 需要引用 model 的 schema 版本号，
-而 ``mcd_report.__init__`` 会 import 整个包（含 render），
+而 ``mcd_annual_review.__init__`` 会 import 整个包（含 render），
 放在顶层会形成循环导入。这里只放常量，无任何依赖。
 """
 

@@ -63,7 +63,7 @@ version: "2.0.0"
 
 ## 工程结构（动画层与数据层解耦）
 ```
-src/mcd_report/
+src/mcd_annual_review/
 ├── _schema.py        # schema_version / engine 常量（无依赖，防循环导入）
 ├── config.py         # 所有可调参数：预算、阈值、分类规则、场景开关
 ├── domain/metrics.py # 纯函数：归一化 + 统计 + 人格判定 → ReportModel
@@ -76,7 +76,7 @@ src/mcd_report/
 │   ├── scenes.py     # 11 个场景模板 + 顺序表
 │   └── page.py       # 组装完整 HTML
 └── cli.py            # 编排：读 JSON → 算 model → 渲染 → 落盘
-scripts/generate_report.py  # 薄入口，转发到 mcd_report.cli
+scripts/generate_report.py  # 薄入口，转发到 mcd_annual_review.cli
 ```
 **依赖单向向下**：`cli → domain → (无)`、`cli → render → (theme/config)`。
 动画层只认 DOM 上的 `data-*` 契约（`data-count / data-anim / data-scene / data-chapter / data-particles / data-decor`），

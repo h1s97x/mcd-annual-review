@@ -16,7 +16,7 @@ AI 生成的原始图有两个问题，直接内联进单文件报告会炸或�
 ----
     uv run --with pillow python3 scripts/prepare_assets.py
 
-产物写到 ``src/mcd_report/render/assets/img/<name>.webp``，
+产物写到 ``src/mcd_annual_review/render/assets/img/<name>.webp``，
 由 ``render/media.py`` 在生成报告时 base64 内联（运行时不依赖 Pillow）。
 
 为什么用 uv
@@ -36,7 +36,7 @@ except ImportError:  # pragma: no cover
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SRC_DIR = os.path.join(ROOT, "assets_src")
-OUT_DIR = os.path.join(ROOT, "src", "mcd_report", "render", "assets", "img")
+OUT_DIR = os.path.join(ROOT, "src", "mcd_annual_review", "render", "assets", "img")
 
 #: 输出宽度。540px 在手机/桌面都够清晰。
 OUT_WIDTH = 540

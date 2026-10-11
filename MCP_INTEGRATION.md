@@ -95,7 +95,7 @@ WorkBuddy 配置（`~/.workbuddy/mcp.json`）：
 
 ## 3.1 单品价格：MCP 不给，只能反推
 
-**`order-list` 不返回单品价**，只有订单总额 `realTotalAmount`。处理策略见 `src/mcd_report/ingest.py`：
+**`order-list` 不返回单品价**，只有订单总额 `realTotalAmount`。处理策略见 `src/mcd_annual_review/ingest.py`：
 
 1. 默认：按**件数均摊**实付额，保证 `sum(单价 × 数量) == 实付额`（金额守恒）；
 2. 可选 `--menu-prices`：用订单自带的 `storeCode + beCode + productCode` 调
@@ -111,7 +111,7 @@ WorkBuddy 配置（`~/.workbuddy/mcp.json`）：
 ## 4. 归一化结构（orders.json）
 
 `scripts/fetch_orders.py all` 把上述四项解析为统一结构，供 `generate_report.py` 消费。
-**字段映射由 `src/mcd_report/ingest.py` 完成**（纯函数，可单测）：
+**字段映射由 `src/mcd_annual_review/ingest.py` 完成**（纯函数，可单测）：
 
 | MCP 原生 | 归一化 | 说明 |
 |---|---|---|
@@ -167,14 +167,14 @@ WorkBuddy 配置（`~/.workbuddy/mcp.json`）：
 scripts/fetch_orders.py                      ← IO 层（只管网络与解析信封）
       │
       ▼
-src/mcd_report/ingest.py                     ← 归一层（纯函数）
+src/mcd_annual_review/ingest.py                     ← 归一层（纯函数）
       │  MCP 字段 → 报告字段；单品价分摊（金额守恒）
       ▼
 orders.json  (orders / nutrition / campaigns / coupons / price_stats)
       │
       ├──────────────────────────────────────────────┐
       ▼                                              ▼
-src/mcd_report/domain/metrics.py                （未来）web/index.html
+src/mcd_annual_review/domain/metrics.py                （未来）web/index.html
       │  纯函数聚合：overview / weekly / categories     读同一份 model JSON
       │  / top_items / time_of_day / weekdays            前端渲染
       │  / persona / highlight / fun / peaks             → 可部署 Vercel
@@ -182,7 +182,7 @@ src/mcd_report/domain/metrics.py                （未来）web/index.html
 model dict  (schema_version = 1.0.0，前后端唯一契约)
       │
       ▼
-src/mcd_report/render/                       ← render 层
+src/mcd_annual_review/render/                       ← render 层
       theme.py     品牌色 token（暗/亮两套）
       motion.py    装配 assets/deck.css + deck.js（转场 / 计数 / 图表入场 / 配乐）
       charts.py    内联 SVG 图表（自带入场动画钩子）

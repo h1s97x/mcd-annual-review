@@ -17,9 +17,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
-from mcd_report import ingest  # noqa: E402
-from mcd_report.domain import metrics as M  # noqa: E402
-from mcd_report.cli import detect_source  # noqa: E402
+from mcd_annual_review import ingest  # noqa: E402
+from mcd_annual_review.domain import metrics as M  # noqa: E402
+from mcd_annual_review.cli import detect_source  # noqa: E402
 
 
 # ------------------------------------------------------------------ fixtures
@@ -416,7 +416,7 @@ class TestCharts(unittest.TestCase):
 
     def setUp(self):
         sys.path.insert(0, os.path.join(ROOT, "src"))
-        from mcd_report.render import charts
+        from mcd_annual_review.render import charts
         self.charts = charts
 
     def test_radar_chart(self):
