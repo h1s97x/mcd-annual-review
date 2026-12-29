@@ -1,16 +1,30 @@
-# CNB 侧 CI：main 分支 push / PR 时运行与 GitHub Actions 相同的离线测试
+# CI 治理模板：contrib-core/docs/ci-template.md
+# profile: python
+# 说明：CNB 是唯一 CI；GitHub Actions 校验 workflow 已移除。
+.check: &check
+  docker:
+    image: python:3.12
+  lock:
+    cancel-in-progress: true
+  stages:
+    - name: lint
+      timeout: 30m
+      script: |
+        python -m compileall -q src scripts tests
+    - name: test
+      timeout: 30m
+      script: |
+        python -m unittest discover -s tests -v
+    - name: build
+      timeout: 30m
+      script: |
+        python scripts/generate_report.py sample_orders.json /tmp/mcd-annual-review.html
+        test -s /tmp/mcd-annual-review.html
+
 main:
   push:
-    - name: test
-      stages:
-        - name: unittest
-          image: python:3.12
-          script:
-            - python -m unittest discover -s tests -v
+    - name: check
+      <<: *check
   pull_request:
-    - name: test
-      stages:
-        - name: unittest
-          image: python:3.12
-          script:
-            - python -m unittest discover -s tests -v
+    - name: check
+      <<: *check

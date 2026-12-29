@@ -93,7 +93,7 @@ python -m unittest discover -s tests -v
 | `test_fetch_orders.py`  | 12 | **采集失败防护**：HTTP/网络/JSON-RPC error/结构异常必须显式失败；合法空账号与失败区分；失败不覆盖旧 `orders.json`/`raw_dump.json`；原子写入 |
 | `test_cli.py`           | 14 | **生成入口防护**：坏订单/缺字段拒绝生成；空态覆盖旧报告需 `--allow-empty`；未知参数/主题/板块名报错；输入输出同路径拒绝；原子替换 |
 
-共 156 条，全部通过，且**不碰任何真实 MCP / 网络**。CI 在 GitHub Actions（`.github/workflows/ci.yml`）与 CNB（`.cnb.yml`）两侧运行同一测试命令。
+共 156 条，全部通过，且**不碰任何真实 MCP / 网络**。CI 只在 CNB（`.cnb.yml`）运行：lint 编译检查 → unittest → 离线冒烟生成报告。
 
 ## 快速开始
 
@@ -164,8 +164,7 @@ mcd-annual-review/
 │   ├── test_report.py          # 产物约束（54 条）
 │   ├── test_fetch_orders.py    # 采集失败防护（12 条）
 │   └── test_cli.py             # 生成入口防护（14 条）
-├── .github/workflows/ci.yml    # GitHub Actions 测试（push/PR）
-├── .cnb.yml                    # CNB 测试（main push/PR）
+├── .cnb.yml                    # 唯一 CNB CI：lint / test / 冒烟（main push / PR）
 ├── orders.json                 # 真实数据（运行后生成，勿提交 Token）
 ├── sample_orders.json          # 演示数据
 └── report.html                 # 生成的报告
