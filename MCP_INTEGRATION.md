@@ -150,6 +150,7 @@ WorkBuddy 配置（`~/.workbuddy/mcp.json`）：
 ## 5. 数据诚实红线（受 McEvent Radar 启发，本项目亦遵守）
 
 - 查不到就说查不到：账号无订单时明确显示空态，不编造数据。
+- **采集失败不落盘**：网络/HTTP/鉴权失败、JSON-RPC error、返回结构缺失（如 `order-list` 缺 `data`/`list`）、订单全部无法解析时 `fetch_orders.py` 非零退出，不覆盖旧 `orders.json`/`raw_dump.json`；只有真实空账号（`data:{}` 或 `data.list:[]`）才写空订单。生成器同样拒绝用空态覆盖已有报告（除非 `--allow-empty`）。
 - 演示数据显式标注：运行在 `sample_orders.json` 上时，报告顶部带「演示数据」水印与徽章，不冒充实时数据。
 - 价格/热量以官方返回为准；营养表匹配不到的单品，热量记为 0 并在说明中体现「仅统计可匹配单品」，不臆造。
 - Token 只进本机客户端配置，不进仓库、不进生成的 HTML、不进日志。

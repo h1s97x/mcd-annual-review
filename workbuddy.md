@@ -129,6 +129,9 @@ WorkBuddy 建立三套测试（纯标准库，零依赖，不碰网络）：
 - `tests/test_report.py` —— 54 条，产物约束（单文件/零外链/HTML 闭合/章节顺序/动效契约挂钩）
 全部 130 条通过。
 
+> 后续维护补充了 `tests/test_fetch_orders.py`（12 条）与 `tests/test_cli.py`（14 条）
+> 采集/生成失败防护回归，当前全套共 156 条（见 README 测试章节）。
+
 ## 三、WorkBuddy 能力使用清单
 
 | 能力 | 具体用途 |

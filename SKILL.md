@@ -87,11 +87,12 @@ scripts/generate_report.py  # 薄入口，转发到 mcd_annual_review.cli
 ## 命令行参数
 ```
 python scripts/generate_report.py [orders.json] [report.html] \
-    [--theme dark|light] [--only cover,calories,persona] [--skip weekday]
+    [--theme dark|light] [--only cover,calories,persona] [--skip weekday] [--allow-empty]
 ```
-- `--theme`：指定初始主题（默认 `dark`）。
+- `--theme`：指定初始主题（默认 `dark`，仅支持 `dark`/`light`）。
 - `--only`：只保留列出的场景（`cover`/`outro` 骨架始终保留）。
 - `--skip`：裁掉指定场景，便于按场景裁剪叙事。
+- `--allow-empty`：输入无订单且目标报告已存在时，显式允许用空态屏覆盖旧报告（默认拒绝）。
 
 ## 数据字段映射（关键）
 - 订单：`data.list[]` → `orderId / orderType / createTime / storeName / orderProductList[{productName, quantity}] / realTotalAmount`
@@ -101,6 +102,7 @@ python scripts/generate_report.py [orders.json] [report.html] \
 
 ## 注意事项
 - 报告为**单文件、零外部依赖**：所有 CSS/JS 内联、图表为内联 SVG，不引用任何 CDN、外链字体或远程图片，可离线打开与分享。
-- 新用户或空订单时，报告显示空态提示，不会报错。
-- 本 Skill 仅供个人非商业用途，遵守麦当劳 MCP 服务规则与大赛规则。
-- 工程可验证：`python -m unittest discover -s tests -v` 跑本地自检（130 项，不碰真实 MCP）。
+- 新用户或空订单时，报告显示空态提示；但若目标报告已存在，需 `--allow-empty` 显式确认才覆盖。
+- 采集失败/解析失败会非零退出，不落盘也不覆盖既有 `orders.json`/`raw_dump.json`；非空但全部无效的订单也不会被当成空态。
+- 本项目以 [MIT License](LICENSE) 开源；使用麦当劳 MCP 服务时遵守其服务规则与大赛规则。
+- 工程可验证：`python -m unittest discover -s tests -v` 跑本地自检（156 项，不碰真实 MCP）；GitHub Actions 与 CNB 均配置了同一命令的 CI。

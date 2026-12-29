@@ -58,7 +58,7 @@
 | 🔒 **数据诚实**       | 演示数据强制水印与徽章；真实数据标注来源，不混淆；**封面不含任何个人数字**（最可能被截图/转发的一屏），真实数据额外给出转发提醒 |
 | 🎵 **零文件配乐**      | 背景配乐与节拍音效全部 Web Audio 实时合成，产物里没有一个字节的音频数据；音效**跟随配乐的和弦与节拍**；默认静音，点「翻开账本」或 ♪ 开启 |
 | 🎬 **动效作者化**      | 拱窗开幕 / 主数字落定（带回弹缓动）/ 卡片错落，逐条排关键帧；用无头浏览器逐帧渲染审片，而不是套一个通用 pop |
-| 🧪 **可验证**        | 130 条零依赖测试：**数值正确性** 29 + **取数归一化** 47 + 产物约束 54                              |
+| 🧪 **可验证**        | 156 条零依赖测试：**数值正确性** 29 + **取数归一化** 47 + 产物约束 54 + **采集失败防护** 12 + **生成入口防护** 14 |
 | 📱 **单一设计单位**     | 375×812 设计稿，全站只用 `--u` 一个长度单位（**纵向也等比**）；宽屏另有一套 1280×720 设计稿与双栏版式 |
 | 🖥 **宽屏不将就**      | ≥900px（或横屏且 ≥640px）切独立双栏版式：左栏「把话说完」、右栏「把图上齐」，而不是把手机画布拉长居中 |
 
@@ -82,16 +82,18 @@
 ## 测试
 
 ```bash
-python -m unittest tests.test_metrics tests.test_ingest tests.test_report -v
+python -m unittest discover -s tests -v
 ```
 
-| 套件                | 条数 | 覆盖                                                           |
-| ----------------- | -- | ------------------------------------------------------------ |
-| `test_metrics.py` | 29 | **数值正确性**：总量=逐单求和、品类分区守恒、周序列求和自洽、边界（空数据/坏时间/坏价格/营养缺失）、人格规则阈值 |
-| `test_ingest.py`  | 47 | **取数归一化**：MCP 字段映射、套餐子项兜底、单品价分摊与金额守恒、活动/券名/积分解析                       |
-| `test_report.py`  | 54 | 产物约束：单文件零外链、无残留占位符、HTML 标签闭合、章节顺序、动效契约、**封面零个人数据**、**零音频文件**、**音效跟随配乐和弦与节拍**、**单一设计单位与双栏分栏**、**动效作者化**、**项目名单一来源**、**尾声列出券名且不带链接**、**一屏一插画**、主题切换、板块开关、端到端生成 |
+| 套件                      | 条数 | 覆盖                                                           |
+| ----------------------- | -- | ------------------------------------------------------------ |
+| `test_metrics.py`       | 29 | **数值正确性**：总量=逐单求和、品类分区守恒、周序列求和自洽、边界（空数据/坏时间/坏价格/营养缺失）、人格规则阈值 |
+| `test_ingest.py`        | 47 | **取数归一化**：MCP 字段映射、套餐子项兜底、单品价分摊与金额守恒、活动/券名/积分解析                       |
+| `test_report.py`        | 54 | 产物约束：单文件零外链、无残留占位符、HTML 标签闭合、章节顺序、动效契约、**封面零个人数据**、**零音频文件**、**音效跟随配乐和弦与节拍**、**单一设计单位与双栏分栏**、**动效作者化**、**项目名单一来源**、**尾声列出券名且不带链接**、**一屏一插画**、主题切换、板块开关、端到端生成 |
+| `test_fetch_orders.py`  | 12 | **采集失败防护**：HTTP/网络/JSON-RPC error/结构异常必须显式失败；合法空账号与失败区分；失败不覆盖旧 `orders.json`/`raw_dump.json`；原子写入 |
+| `test_cli.py`           | 14 | **生成入口防护**：坏订单/缺字段拒绝生成；空态覆盖旧报告需 `--allow-empty`；未知参数/主题/板块名报错；输入输出同路径拒绝；原子替换 |
 
-全部通过，且**不碰任何真实 MCP / 网络**。
+共 156 条，全部通过，且**不碰任何真实 MCP / 网络**。CI 在 GitHub Actions（`.github/workflows/ci.yml`）与 CNB（`.cnb.yml`）两侧运行同一测试命令。
 
 ## 快速开始
 
@@ -100,10 +102,12 @@ python -m unittest tests.test_metrics tests.test_ingest tests.test_report -v
 export MCD_MCP_TOKEN="你的Token"
 
 # 2) 拉取并归一化真实订单（产出 orders.json，含营养表/活动）
+#    采集/解析失败会非零退出，且不会覆盖已有的 orders.json / raw_dump.json
 python scripts/fetch_orders.py all
 
 # 3) 生成报告
 python scripts/generate_report.py orders.json report.html
+#    若输入没有任何订单而目标报告已存在，默认拒绝覆盖；确需生成空态屏加 --allow-empty
 
 # 没有 Token / 没有订单？用演示数据预览：
 python scripts/make_sample.py
@@ -118,7 +122,12 @@ python scripts/generate_report.py sample_orders.json report.html
 python scripts/generate_report.py --theme light              # 亮色主题
 python scripts/generate_report.py --skip weekday,highlights  # 裁掉某些章节
 python scripts/generate_report.py --only cover,overview,outro # 只出骨架三屏
+python scripts/generate_report.py --allow-empty               # 明确允许空态覆盖已有报告
 ```
+
+> 数据保护：`fetch_orders.py` 遇到网络/鉴权/协议/解析失败会非零退出，不写入半成品；
+> `generate_report.py` 发现「非空订单但全部无法解析」会直接报错，不会伪装成空态；
+> 合法空账号生成空态屏时，若目标文件已存在需显式 `--allow-empty`。写盘均为临时文件原子替换。
 
 ## 目录结构
 
@@ -152,9 +161,11 @@ mcd-annual-review/
 ├── tests/
 │   ├── test_metrics.py         # 数值正确性（29 条）
 │   ├── test_ingest.py          # 取数归一化（47 条）
-│   └── test_report.py          # 产物约束（54 条）
-├── docs/
-│   └── REVIEW_AND_ARCHITECTURE.md  # 架构审查报告
+│   ├── test_report.py          # 产物约束（54 条）
+│   ├── test_fetch_orders.py    # 采集失败防护（12 条）
+│   └── test_cli.py             # 生成入口防护（14 条）
+├── .github/workflows/ci.yml    # GitHub Actions 测试（push/PR）
+├── .cnb.yml                    # CNB 测试（main push/PR）
 ├── orders.json                 # 真实数据（运行后生成，勿提交 Token）
 ├── sample_orders.json          # 演示数据
 └── report.html                 # 生成的报告
@@ -203,4 +214,6 @@ mcd-annual-review/
 
 ## 许可证
 
-个人非商业用途，遵守麦当劳 MCP 服务规则与大赛规则。
+本项目以 [MIT License](LICENSE) 开源（Copyright 2026 h1s97x）。
+
+使用麦当劳 MCP 服务时，仍需遵守麦当劳 MCP 服务规则与大赛规则。

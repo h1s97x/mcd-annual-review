@@ -12,10 +12,15 @@ Token 从环境变量 MCD_MCP_TOKEN 读取（不硬编码，避免泄露）。
 归一化（MCP 字段 → 报告字段）由 ``src/mcd_annual_review/ingest.py`` 完成，本脚本只管 IO。
 
 用法:
-  python fetch_orders.py probe                  # 探测四个工具的真实返回结构，落盘 raw_dump.json
+  python fetch_orders.py probe                  # 探测工具的真实返回结构，落盘 raw_dump.json
   python fetch_orders.py all                    # 拉真实数据并归一化为 orders.json
   python fetch_orders.py all --menu-prices      # 额外查菜单价回填单品价（实验性，见下）
   python fetch_orders.py tools                  # 列出服务端当前提供的全部工具
+
+失败语义:
+  网络/HTTP/JSON-RPC error/结构异常/订单全部无法解析一律非零退出，且不写入或覆盖
+  已有的 raw_dump.json / orders.json；只有真实空账号（data:{} 或 data.list:[]）
+  才会写出空 orders 列表。
 
 关于单品价格
 ------------
@@ -43,6 +48,14 @@ MCP_URL = "https://mcp.mcd.cn"
 TOOLS = ["order-list", "query-my-coupons", "campaign-calendar", "list-nutrition-foods",
          "query-my-account", "available-coupons"]
 
+#: 生成报告必需的原始返回；其余工具失败只降级为空，不阻断采集。
+#: 这样「网络/鉴权/解析失败」不会被静默当成「空账号」。
+REQUIRED_TOOLS = ("order-list", "list-nutrition-foods")
+
+
+class FetchError(RuntimeError):
+    """采集或解析失败（协议错误、网络错误、结构不符等），必须非零退出。"""
+
 #: 「那天在搞什么活动」最多查几天（每次一个 specifiedDate 请求）。
 MOMENT_DATE_LIMIT = 3
 
@@ -54,7 +67,7 @@ MENU_PRICE_MAX_CALLS = 120
 def get_token():
     t = os.environ.get("MCD_MCP_TOKEN", "")
     if not t:
-        sys.exit("缺少环境变量 MCD_MCP_TOKEN，请先 export MCD_MCP_TOKEN=你的Token")
+        raise FetchError("缺少环境变量 MCD_MCP_TOKEN，请先 export MCD_MCP_TOKEN=你的Token")
     return t
 
 
@@ -68,9 +81,10 @@ def _post(payload):
         with urllib.request.urlopen(req, timeout=30) as resp:
             raw = resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
-        return {"_http_error": e.code, "_body": e.read().decode("utf-8", "replace")}
+        body = e.read().decode("utf-8", "replace")[:300]
+        raise FetchError("MCP HTTP %s：%s" % (e.code, body)) from e
     except Exception as e:  # noqa: BLE001
-        return {"_error": str(e)}
+        raise FetchError("MCP 请求失败：%s" % e) from e
     return _parse(raw)
 
 
@@ -94,10 +108,32 @@ def _parse(raw):
     return out or {"_raw": raw[:500]}
 
 
+def _ensure_ok(resp, context):
+    """校验 JSON-RPC / 传输层响应；失败一律抛 FetchError，不返回空串。"""
+    if not isinstance(resp, dict):
+        raise FetchError("%s：响应不是 JSON 对象" % context)
+    if "_http_error" in resp:
+        raise FetchError("%s：HTTP %s" % (context, resp.get("_http_error")))
+    if "_error" in resp:
+        raise FetchError("%s：%s" % (context, resp.get("_error")))
+    if "_raw" in resp:
+        raise FetchError("%s：响应不是可解析的 JSON/SSE" % context)
+    err = resp.get("error")
+    if err:
+        if isinstance(err, dict):
+            msg = err.get("message") or err.get("code") or str(err)
+        else:
+            msg = str(err)
+        raise FetchError("%s：JSON-RPC error：%s" % (context, msg))
+    return resp
+
+
 def initialize():
-    _post({"jsonrpc": "2.0", "id": 1, "method": "initialize",
-           "params": {"protocolVersion": "2024-11-05", "capabilities": {},
-                      "clientInfo": {"name": "mcd-annual-review", "version": "1.0.0"}}})
+    r = _post({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+               "params": {"protocolVersion": "2024-11-05", "capabilities": {},
+                          "clientInfo": {"name": "mcd-annual-review", "version": "1.0.0"}}})
+    _ensure_ok(r, "initialize")
+    # notifications/initialized 按协议可能返回 202 空体，不要求结果体
     _post({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
 
@@ -109,35 +145,115 @@ def call_tool(name, arguments=None):
 
 
 def extract_text(resp):
-    if not isinstance(resp, dict):
-        return resp
-    if "_http_error" in resp or "_error" in resp:
-        return resp
-    result = resp.get("result") or {}
-    content = result.get("content") or []
+    _ensure_ok(resp, "tools/call")
+    result = resp.get("result")
+    if not isinstance(result, dict):
+        raise FetchError("tools/call：响应缺少 result 对象")
+    content = result.get("content")
+    if not isinstance(content, list):
+        raise FetchError("tools/call：响应缺少 result.content 数组")
     texts = []
     for c in content:
         if isinstance(c, dict) and c.get("type") == "text":
             texts.append(c.get("text", ""))
     joined = "\n".join(texts)
+    if result.get("isError"):
+        raise FetchError("tools/call：工具返回错误：%s" % (joined[:300] or "未知错误"))
     return joined
 
 
-def _find_original_json(text):
-    """从 '## Original Response' 之后提取内嵌 JSON 并解析。"""
+def _extract_json_obj(text):
+    """提取返回文本里第一个完整 JSON 对象；解析不了返回 None。"""
+    if not isinstance(text, str):
+        return None
     idx = text.find("## Original Response")
-    if idx == -1:
-        m = re.search(r"\{.*\}", text, re.S)
-        return json.loads(m.group(0)) if m else {}
-    sub = text[idx:]
+    sub = text[idx:] if idx != -1 else text
     s = sub.find("{")
-    e = sub.rfind("}")
-    if s == -1 or e == -1:
-        return {}
+    if s == -1:
+        return None
     try:
-        return json.loads(sub[s:e + 1])
-    except Exception:  # noqa: BLE001
-        return {}
+        obj, _ = json.JSONDecoder().raw_decode(sub, s)
+    except ValueError:
+        return None
+    return obj if isinstance(obj, dict) else None
+
+
+def _find_original_json(text):
+    """从 '## Original Response' 之后提取内嵌 JSON；失败返回 {}（兼容可降级解析器）。"""
+    return _extract_json_obj(text) or {}
+
+
+def _require_original_json(text, context):
+    """严格提取 JSON 信封；缺失、损坏或 success=false 时抛 FetchError。"""
+    if not isinstance(text, str) or not text.strip():
+        raise FetchError("%s：返回为空，无法解析" % context)
+    obj = _extract_json_obj(text)
+    if obj is None:
+        raise FetchError("%s：返回中没有可解析的 JSON 信封" % context)
+    if obj.get("success") is False:
+        raise FetchError("%s：接口返回失败（code=%s, message=%s）"
+                         % (context, obj.get("code"), obj.get("message") or obj.get("msg") or ""))
+    return obj
+
+
+def _parse_order_list(text):
+    """严格解析 order-list。
+
+    合法空账号的真实返回是 ``data:{}`` 或 ``data:{list:[]}``；
+    只有这两种（以及 data 为 null）才视为空。缺 data / 缺 list 键 / 结构不对
+    都抛错，避免网络或协议异常被静默当成「空账号」。
+    """
+    obj = _require_original_json(text, "order-list")
+    if "data" not in obj:
+        raise FetchError("order-list：JSON 信封缺少 data 字段")
+    data = obj.get("data")
+    if data is None or data == {}:
+        return []
+    if not isinstance(data, dict):
+        raise FetchError("order-list：data 不是对象")
+    if "list" not in data:
+        raise FetchError("order-list：data 缺少 list 字段（无法区分空账号与结构变化）")
+    raw = data.get("list")
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise FetchError("order-list：data.list 不是数组")
+    return raw
+
+
+def _validate_orders(raw_orders, orders):
+    """订单非空却全部不可用时抛错，防止把脏数据写成空态/零值报告。"""
+    if raw_orders and not orders:
+        raise FetchError("order-list：%d 条原始订单均无法归一化（字段结构异常）" % len(raw_orders))
+    if not orders:
+        return
+    bad = 0
+    for o in orders:
+        dt = o.get("datetime") or ""
+        try:
+            datetime.strptime(dt, "%Y-%m-%dT%H:%M:%S")
+            ok_dt = True
+        except ValueError:
+            ok_dt = False
+        if not ok_dt or not o.get("items"):
+            bad += 1
+    if bad == len(orders):
+        raise FetchError("order-list：%d 条订单全部缺少有效时间或商品，拒绝写入" % len(orders))
+
+
+def _write_text_atomic(path, text):
+    """同目录临时文件 + 原子替换：失败不破坏已有旧文件。"""
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _parse_nutrition(text):
@@ -261,14 +377,14 @@ def collect_menu_prices(orders, verbose=True):
 
 # ------------------------------------------------------------- 权益与活动时刻
 
-def collect_moments(orders, verbose=True):
+def collect_moments(orders, verbose=True, dump_path="raw_dump.json"):
     """查「那天下单时，麦当劳正在搞什么活动」。
 
     ``campaign-calendar`` 支持 ``specifiedDate``（yyyy-MM-dd），
     这里只对少数有画面感的日期发请求，避免打满限流。
     查不到就返回已有结果——不硬凑活动。
     """
-    all_campaigns = _parse_campaigns(_read_dump("campaign-calendar"))
+    all_campaigns = _parse_campaigns(_read_dump("campaign-calendar", dump_path))
     moments = []
     for d in ingest.key_dates(orders, MOMENT_DATE_LIMIT):
         try:
@@ -286,9 +402,9 @@ def collect_moments(orders, verbose=True):
     return moments
 
 
-def _read_dump(tool):
+def _read_dump(tool, dump_path="raw_dump.json"):
     try:
-        with open("raw_dump.json", encoding="utf-8") as f:
+        with open(dump_path, encoding="utf-8") as f:
             return json.load(f).get(tool, "") or ""
     except (OSError, ValueError):
         return ""
@@ -296,51 +412,68 @@ def _read_dump(tool):
 
 # ------------------------------------------------------------- 主流程
 
-def probe():
+def probe(dump_path="raw_dump.json"):
     dump = {}
     for t in TOOLS:
         print(">> calling", t)
-        dump[t] = call_tool(t)
+        try:
+            dump[t] = call_tool(t)
+        except FetchError as e:
+            if t in REQUIRED_TOOLS:
+                raise FetchError("%s 采集失败：%s" % (t, e)) from e
+            print("   [warn] 可选工具 %s 失败，已降级为空：%s" % (t, e))
+            dump[t] = {"_error": str(e)}
+            continue
         v = dump[t]
         if isinstance(v, str):
             print("   text len:", len(v), "| head:", v[:60].replace("\n", " "))
-    with open("raw_dump.json", "w", encoding="utf-8") as f:
-        json.dump(dump, f, ensure_ascii=False, indent=2)
-    print("saved raw_dump.json")
+    _write_text_atomic(dump_path, json.dumps(dump, ensure_ascii=False, indent=2))
+    print("saved %s" % dump_path)
 
 
 def list_tools():
     initialize()
     r = _post({"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {}})
-    names = [t.get("name") for t in (r.get("result") or {}).get("tools", []) or []]
+    _ensure_ok(r, "tools/list")
+    result = r.get("result")
+    if not isinstance(result, dict) or not isinstance(result.get("tools"), list):
+        raise FetchError("tools/list：响应缺少 result.tools 数组")
+    names = [t.get("name") for t in result["tools"] if isinstance(t, dict)]
     print("服务端提供 %d 个工具：" % len(names))
     for n in names:
         print("  -", n)
 
 
-def transform(with_menu_prices=False):
-    with open("raw_dump.json", encoding="utf-8") as f:
-        dump = json.load(f)
-    ol = dump.get("order-list", "") or ""
-    nut_text = dump.get("list-nutrition-foods", "") or ""
+def transform(with_menu_prices=False, dump_path="raw_dump.json", out_path="orders.json"):
+    try:
+        with open(dump_path, encoding="utf-8") as f:
+            dump = json.load(f)
+    except (OSError, ValueError) as e:
+        raise FetchError("读取 %s 失败：%s" % (dump_path, e)) from e
+    if not isinstance(dump, dict):
+        raise FetchError("%s 格式错误：顶层不是对象" % dump_path)
+    ol = dump.get("order-list", "")
+    nut_text = dump.get("list-nutrition-foods", "")
     camp_text = dump.get("campaign-calendar", "") or ""
     coup_text = dump.get("query-my-coupons", "") or ""
     acct_text = dump.get("query-my-account", "") or ""
     avail_text = dump.get("available-coupons", "") or ""
 
-    ol_json = _find_original_json(ol) if isinstance(ol, str) else {}
-    raw_orders = []
-    if isinstance(ol_json, dict):
-        # MCP 可能返回 data:{}（新账号无订单），用 or {} 兜住
-        raw_orders = ((ol_json.get("data") or {}).get("list") or [])
+    # ★ 严格区分「合法空账号」与「采集/解析失败」：后者直接抛错且绝不覆盖旧 orders.json
+    raw_orders = _parse_order_list(ol)
+    if not isinstance(nut_text, str) or not nut_text.strip():
+        raise FetchError("raw_dump 缺少 list-nutrition-foods 返回，拒绝写入")
+    nutrition = _parse_nutrition(nut_text)
+    if not nutrition:
+        raise FetchError("list-nutrition-foods：解析结果为空（可能是返回结构变化），拒绝写入")
 
     # ★ 关键一步：MCP 原生字段 → 报告期望的归一化结构
     orders = ingest.normalize_orders(raw_orders)
+    _validate_orders(raw_orders, orders)
 
     menu = collect_menu_prices(orders) if (with_menu_prices and orders) else {}
     orders, price_stats = ingest.allocate_prices(orders, menu)
 
-    nutrition = _parse_nutrition(nut_text) if isinstance(nut_text, str) else []
     campaigns = _parse_campaigns(camp_text) if isinstance(camp_text, str) else []
     # 券：存**券名**而不是张数——尾声页要把券名列出来（只有名字才列得出来）。
     mine_coupons = ingest.parse_coupon_titles(coup_text) if isinstance(coup_text, str) else []
@@ -350,7 +483,7 @@ def transform(with_menu_prices=False):
     acct_json = _find_original_json(acct_text) if isinstance(acct_text, str) else {}
     account = ingest.normalize_account(
         (acct_json.get("data") if isinstance(acct_json, dict) else None))
-    moments = collect_moments(orders) if orders else []
+    moments = collect_moments(orders, dump_path=dump_path) if orders else []
 
     out = {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
@@ -364,11 +497,10 @@ def transform(with_menu_prices=False):
         "moments": moments,
         "price_stats": price_stats,
     }
-    with open("orders.json", "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, indent=2)
-    print("saved orders.json | orders=%d nutrition=%d campaigns=%d coupons=%d(持有) "
+    _write_text_atomic(out_path, json.dumps(out, ensure_ascii=False, indent=2))
+    print("saved %s | orders=%d nutrition=%d campaigns=%d coupons=%d(持有) "
           "%d(可领)"
-          % (len(orders), len(nutrition), len(campaigns),
+          % (out_path, len(orders), len(nutrition), len(campaigns),
              len(mine_coupons), len(claim_coupons)))
     if orders:
         print("     价格来源：%s" % (ingest.price_summary(price_stats) or "—"))
@@ -376,19 +508,27 @@ def transform(with_menu_prices=False):
         print("     提示：该账号暂无历史订单，报告将显示空态引导屏。")
 
 
-def main():
-    args = sys.argv[1:]
+def main(argv=None):
+    args = list(sys.argv[1:] if argv is None else argv)
     mode = args[0] if args else "probe"
-    if mode == "probe":
-        probe()
-    elif mode == "tools":
-        list_tools()
-    elif mode == "all":
-        probe()
-        transform(with_menu_prices="--menu-prices" in args)
-    else:
-        print("usage: fetch_orders.py [probe|tools|all] [--menu-prices]")
+    rest = args[1:]
+    allowed = ("--menu-prices",) if mode == "all" else ()
+    if mode not in ("probe", "tools", "all") or any(a not in allowed for a in rest):
+        print("usage: fetch_orders.py [probe|tools|all] [--menu-prices]", file=sys.stderr)
+        return 2
+    try:
+        if mode == "probe":
+            probe()
+        elif mode == "tools":
+            list_tools()
+        else:
+            probe()
+            transform(with_menu_prices="--menu-prices" in rest)
+    except FetchError as e:
+        print("[err] 采集失败：%s" % e, file=sys.stderr)
+        return 2
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

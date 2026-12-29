@@ -27,8 +27,10 @@
     python scripts/generate_report.py --theme light
     python scripts/generate_report.py --skip weekday,highlights
     python scripts/generate_report.py --only cover,overview
+    python scripts/generate_report.py --allow-empty   # 明确允许空态覆盖已有报告
 
 没有真实订单时，先跑 ``python scripts/make_sample.py`` 生成演示数据。
+有订单但全部无法解析会报错；合法空账号默认不覆盖已有报告（需 --allow-empty）。
 """
 import os
 import sys

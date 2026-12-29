@@ -1,0 +1,16 @@
+# CNB 侧 CI：main 分支 push / PR 时运行与 GitHub Actions 相同的离线测试
+main:
+  push:
+    - name: test
+      stages:
+        - name: unittest
+          image: python:3.12
+          script:
+            - python -m unittest discover -s tests -v
+  pull_request:
+    - name: test
+      stages:
+        - name: unittest
+          image: python:3.12
+          script:
+            - python -m unittest discover -s tests -v
