@@ -105,4 +105,4 @@ python scripts/generate_report.py [orders.json] [report.html] \
 - 新用户或空订单时，报告显示空态提示；但若目标报告已存在，需 `--allow-empty` 显式确认才覆盖。
 - 采集失败/解析失败会非零退出，不落盘也不覆盖既有 `orders.json`/`raw_dump.json`；非空但全部无效的订单也不会被当成空态。
 - 本项目以 [MIT License](LICENSE) 开源；使用麦当劳 MCP 服务时遵守其服务规则与大赛规则。
-- 工程可验证：`python -m unittest discover -s tests -v` 跑本地自检（156 项，不碰真实 MCP）；GitHub Actions 与 CNB 均配置了同一命令的 CI。
+- 工程可验证：`python -m unittest discover -s tests -v` 跑本地自检（156 项，不碰真实 MCP）；CNB 流水线（`.cnb.yml`）配置了同一命令的 CI。
